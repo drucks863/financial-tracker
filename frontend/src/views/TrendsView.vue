@@ -167,7 +167,7 @@ const trend = computed(() => {
             ? [
                 {
                   type: 'line' as const,
-                  label: 'Planned',
+                  label: 'Expected',
                   data: MONTHS.map(() => plan),
                   borderColor: c.ink,
                   borderWidth: 1.5,
@@ -661,7 +661,7 @@ const changes = computed(() => {
         <div class="legend">
           <span><i class="swatch" :style="{ background: trendType === 'expense' ? categoryColor(trendName, isDark) : 'var(--series-income)' }"></i>{{ trendName }}</span>
           <span><i class="swatch line" style="background: var(--ink-2)"></i>Monthly average</span>
-          <span v-if="trend.plan > 0"><i class="swatch line" style="background: var(--ink)"></i>Planned {{ money(trend.plan) }} (your profile)</span>
+          <span v-if="trend.plan > 0"><i class="swatch line" style="background: var(--ink)"></i>Expected {{ money(trend.plan) }} (your profile)</span>
         </div>
       </section>
 

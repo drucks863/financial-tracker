@@ -293,7 +293,8 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   calculators (Retirement, Mortgage) and the financial profile (avatar). The old Retire and avatar tabs are gone
   on phones. `SimulatorShell` shows links between simulators. Input panels are dashed, so scratch numbers never
   look like saved ones.
-- **No "plan" wording on these pages** (Devin, 2026-12-21): no "Plan" nav label, kicker or field names. The
+- **No "plan" wording anywhere in the app's text** (Devin, 2026-12-21; first Retirement, then every page): amounts
+  from the financial profile are "expected" (Net worth "above/below expected", Trends "Expected"). Code names keep `plan`. The
   Retirement page was simplified the same day: only You and Saving start open, Family, Home, Markets and
   In retirement fold away with a status ("Left out", "2 changed"), the spending target sits under You, and
   field hints show only while the field has focus.
