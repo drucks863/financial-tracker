@@ -1,10 +1,10 @@
 import { computed, reactive, watch } from 'vue'
 import { state } from './finance'
 import { localYm } from '../lib/format'
-import { isWageCategory, monthEstimates, shiftYm, type EstimateLine } from '../lib/estimates'
+import { isHousingOrUtilityCategory, isWageCategory, monthEstimates, shiftYm, type EstimateLine } from '../lib/estimates'
 import type { EntryType } from '../types'
 
-// Estimates for typical pay, rent and utilities not entered yet (lib/estimates.ts does the math).
+// Estimates for typical pay, rent/mortgage and utilities not entered yet (lib/estimates.ts does the math).
 // Cash flow lists them for the current month, the month before (often still being filled in) and
 // later months; tapping one counts it in until its real entries are in, and then it drops out on
 // its own. Which ones are counted in is kept per browser, never saved as entries. The Cash flow
@@ -33,16 +33,17 @@ watch(
   { deep: true }
 )
 
+// Only pay, rent/mortgage and utilities get estimates (Devin, 2026-12-21): no other categories, even
+// ones marked essential.
 const scope = computed(() => ({
   wages: state.categories.filter((c) => c.type === 'income' && isWageCategory(c.name)).map((c) => c.name),
-  // Essentials are rent and utilities (the sheet's definition).
-  bills: state.categories.filter((c) => c.type === 'expense' && c.essential).map((c) => c.name)
+  bills: state.categories.filter((c) => c.type === 'expense' && isHousingOrUtilityCategory(c.name)).map((c) => c.name)
 }))
 
 /** Whether a month can get estimates: this month, the one before, or later. */
 export const canEstimate = (ym: string): boolean => ym >= shiftYm(localYm(), -1)
 
-/** Typical pay and bills still missing from a month. */
+/** Typical pay, rent/mortgage and utility bills still missing from a month. */
 export function estimateLinesFor(ym: string): EstimateLine[] {
   if (!canEstimate(ym)) return []
   return monthEstimates(state.entries, ym, scope.value.wages, scope.value.bills)

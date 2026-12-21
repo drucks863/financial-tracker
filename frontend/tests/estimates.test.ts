@@ -1,7 +1,7 @@
 // Run with `npm test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isWageCategory, monthEstimates, shiftYm, type EstimateEntry } from '../src/lib/estimates.ts'
+import { isHousingOrUtilityCategory, isWageCategory, monthEstimates, shiftYm, type EstimateEntry } from '../src/lib/estimates.ts'
 
 const entry = (date: string, category: string, subcategory: string, amount: number, type = 'expense', description = subcategory): EstimateEntry => ({
   date,
@@ -43,6 +43,19 @@ test('wage categories are found by name', () => {
   assert.ok(isWageCategory('Pay'))
   assert.ok(!isWageCategory('Other'))
   assert.ok(!isWageCategory('Paypal refunds'))
+})
+
+test('only rent/mortgage and utility categories get estimates', () => {
+  assert.ok(isHousingOrUtilityCategory('Rent/Mortgage'))
+  assert.ok(isHousingOrUtilityCategory('Rent'))
+  assert.ok(isHousingOrUtilityCategory('Mortgage'))
+  assert.ok(isHousingOrUtilityCategory('Housing'))
+  assert.ok(isHousingOrUtilityCategory('Utilities'))
+  assert.ok(!isHousingOrUtilityCategory('Subscriptions'))
+  assert.ok(!isHousingOrUtilityCategory('Insurance/Taxes'))
+  assert.ok(!isHousingOrUtilityCategory('Food'))
+  assert.ok(!isHousingOrUtilityCategory('Parent care'))
+  assert.ok(!isHousingOrUtilityCategory('Current account fees'))
 })
 
 test('an empty month gets the usual paychecks, rent and bills, using medians', () => {
