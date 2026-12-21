@@ -587,7 +587,7 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
           <dd class="sub muted">
             {{ rel(last.total, prev.total) }}
             <template v-if="expected.total > 0">
-              · <span :class="last.total - prev.total >= expected.total ? 'pos' : 'neg'">{{ last.total - prev.total >= expected.total ? 'ahead of' : 'behind' }} plan</span>
+              · <span :class="last.total - prev.total >= expected.total ? 'pos' : 'neg'">{{ last.total - prev.total >= expected.total ? 'above' : 'below' }} expected</span>
             </template>
           </dd>
         </div>
@@ -805,7 +805,7 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
     >
       <form class="snap-form" @submit.prevent="saveRoth">
         <p class="muted small">
-          How much of this account is Roth money. Your plan's balance-by-source page shows it (the Roth line as a percent of the total). Gains and losses are shared in proportion, so it only changes with new contributions; update it every few months. Retirement counts the Roth part as tax-free.
+          How much of this account is Roth money. Your 401k provider's balance-by-source page shows it (the Roth line as a percent of the total). Gains and losses are shared in proportion, so it only changes with new contributions; update it every few months. Retirement counts the Roth part as tax-free.
         </p>
         <label class="field">
           <span>Roth share</span>
