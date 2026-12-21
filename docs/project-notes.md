@@ -431,6 +431,18 @@ saved in the browser only.
   swing is the standard deviation; trend is a least-squares line, shown per month. "vs last year" compares the
   same months of the year before, so a part year is fair. Up/down chart colors are `good`/`bad` in
   `lib/chart-colors.ts`, matching `--good`/`--bad`.
+- **Estimates on the Overview** (Devin, 2026-12-21: "auto include average (or median) wage income and rent expense
+  and utility expense so I can get an idea where I'm at for the month", clearly marked "estimate" until the real
+  numbers are in). An "Estimates" toggle next to the month picker, off by default, kept per browser
+  (localStorage `financial-tracker.overview-estimates`). Only the current month, the month before and later months
+  get estimates. Math in `lib/estimates.ts` (tested): per subcategory of the wage income categories
+  (`isWageCategory`: Wages, Salary, Pay...) and the essential expense categories (rent, utilities), over the
+  6 months before; **median** entry amount and median entries per month (median, not average, so a bonus, a
+  third paycheck or a summer power bill doesn't skew it); only subcategories seen in at least half the recent
+  months. A month gets the usual entries it's still missing (one paycheck in → one more estimated; the electric
+  bill in at any amount → no estimate). Estimates are never saved. They add into the KPIs, Spending mix and Plan
+  check, each with a dashed "Estimate" tag; Recent activity lists them as dashed rows, and tapping one opens Add
+  entry prefilled. The chart and other pages show recorded entries only.
 - Category icons (2026-11-01, Devin wanted repeated actions quicker to scan): every category gets a PrimeIcons
   icon picked from the words in its name (`lib/category-icons.ts`, tag icon when nothing matches), shown on a tile
   tinted with the category's chart color (`CategoryIcon.vue`). Icons carry the identity, since only the top five

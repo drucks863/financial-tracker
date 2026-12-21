@@ -77,6 +77,7 @@
 - [x] Merge Retirement (PR #19; Devin asked to ship it with this round, 2026-11-01)
 - [x] Retirement deployed as Lambda version 16 (2026-11-01)
 - [ ] Devin: add your birth year on the profile so Retirement starts from your real age
+- [x] Overview estimates option: typical pay, rent and utilities fill in a month until the real entries are in (Devin, 2026-12-21)
 - [ ] Next playground: home budgeting (down payment, 401k %, savings), built on the same plumbing
 - [x] Realistic Retirement (Devin, 2026-11-01): spending target in today's dollars up front, loans dropping off at payoff,
   health insurance before 65, tax on withdrawals, Social Security estimate, market ups and downs (chance it lasts,
