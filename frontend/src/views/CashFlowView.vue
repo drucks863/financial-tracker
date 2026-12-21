@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import SelectButton from 'primevue/selectbutton'
 import InputText from 'primevue/inputtext'
 import IconField from 'primevue/iconfield'
@@ -9,8 +9,9 @@ import MonthStrip from '../components/MonthStrip.vue'
 import CategoryIcon from '../components/CategoryIcon.vue'
 import { ui, selectedYm, openEntry } from '../store/ui'
 import { state, categoriesOf, monthTotals } from '../store/finance'
-import { money, money2, monthLabel, dayLabel, localIso, localYm } from '../lib/format'
-import { isWageCategory, monthEstimates, shiftYm, type EstimateLine } from '../lib/estimates'
+import { money, money2, monthLabel, dayLabel, localIso } from '../lib/format'
+import { estimateLinesFor, estimatedTotals, includeAll, includedLinesFor, isIncluded, toggleEstimate } from '../store/estimates'
+import type { EstimateLine } from '../lib/estimates'
 import type { Entry, EntryType } from '../types'
 
 /** An entry in the list; estimates carry the line they stand in for. */
@@ -30,51 +31,12 @@ const type = ref<EntryType>('expense')
 const query = ref('')
 const collapsed = reactive<Record<string, boolean>>({})
 
-/* ---------- estimates: typical pay, rent and utilities not entered yet ---------- */
-// Listed under the search bar for this month, the month before (often still being filled in)
-// and later months. Tapping one counts it in the month, marked Estimate, until its real entries
-// are in; then it drops out on its own. Which ones are counted in is kept per browser, never saved
-// as entries.
-const ESTIMATES_KEY = 'financial-tracker.cashflow-estimates'
-function readIncluded(): Record<string, string[]> {
-  try {
-    const saved = JSON.parse(localStorage.getItem(ESTIMATES_KEY) || '{}') as unknown
-    return saved && typeof saved === 'object' && !Array.isArray(saved) ? (saved as Record<string, string[]>) : {}
-  } catch {
-    return {}
-  }
-}
-const included = reactive<Record<string, string[]>>(readIncluded())
-watch(
-  included,
-  () => {
-    try {
-      localStorage.setItem(ESTIMATES_KEY, JSON.stringify(included))
-    } catch {
-      /* storage blocked: the choice just won't stick */
-    }
-  },
-  { deep: true }
-)
-const estimateLines = computed<EstimateLine[]>(() => {
-  const ym = selectedYm.value
-  if (ym < shiftYm(localYm(), -1)) return []
-  const wageCategories = state.categories.filter((c) => c.type === 'income' && isWageCategory(c.name)).map((c) => c.name)
-  // Essentials are rent and utilities (the sheet's definition).
-  const billCategories = state.categories.filter((c) => c.type === 'expense' && c.essential).map((c) => c.name)
-  return monthEstimates(state.entries, ym, wageCategories, billCategories)
-})
-const isIncluded = (line: EstimateLine) => (included[selectedYm.value] || []).includes(line.key)
-const includedLines = computed(() => estimateLines.value.filter(isIncluded))
-const notIncluded = computed(() => estimateLines.value.filter((line) => !isIncluded(line)))
-function toggleEstimate(line: EstimateLine): void {
-  const keys = included[selectedYm.value] || []
-  included[selectedYm.value] = keys.includes(line.key) ? keys.filter((key) => key !== line.key) : [...keys, line.key]
-}
-function includeAll(): void {
-  included[selectedYm.value] = estimateLines.value.map((line) => line.key)
-}
-const estimatedTotal = (entryType: EntryType) => includedLines.value.filter((line) => line.type === entryType).reduce((a, line) => a + line.amount, 0)
+/* ---------- estimates: typical pay, rent and utilities not entered yet (store/estimates.ts) ---------- */
+const estimateLines = computed<EstimateLine[]>(() => estimateLinesFor(selectedYm.value))
+const isCounted = (line: EstimateLine) => isIncluded(selectedYm.value, line)
+const includedLines = computed(() => includedLinesFor(selectedYm.value))
+const notIncluded = computed(() => estimateLines.value.filter((line) => !isCounted(line)))
+const estimated = computed(() => estimatedTotals(selectedYm.value))
 const estimateEntries = computed<ShownEntry[]>(() =>
   includedLines.value.map((line) => ({
     id: `estimate:${line.key}`,
@@ -98,8 +60,8 @@ const openShown = (entry: ShownEntry) => (entry.estimate ? enterActual(entry.est
 
 const totals = computed(() => monthTotals(ui.year)[ui.month])
 const TYPES = computed<{ label: string; value: EntryType; total: number; estimated: boolean }[]>(() => [
-  { label: 'Expenses', value: 'expense', total: totals.value.expense + estimatedTotal('expense'), estimated: estimatedTotal('expense') !== 0 },
-  { label: 'Income', value: 'income', total: totals.value.income + estimatedTotal('income'), estimated: estimatedTotal('income') !== 0 }
+  { label: 'Expenses', value: 'expense', total: totals.value.expense + estimated.value.expense, estimated: estimated.value.expense !== 0 },
+  { label: 'Income', value: 'income', total: totals.value.income + estimated.value.income, estimated: estimated.value.income !== 0 }
 ])
 
 // Category → subcategory → entries, in the category order from the sheet.
@@ -173,7 +135,7 @@ const shownEstimate = computed(() => estimateEntries.value.filter((e) => groups.
     <section v-if="estimateLines.length" class="estimates" aria-labelledby="estimates-title">
       <div class="est-head">
         <h2 id="estimates-title">Not entered yet</h2>
-        <Button v-if="notIncluded.length > 1" label="Add all" text size="small" @click="includeAll" />
+        <Button v-if="notIncluded.length > 1" label="Add all" text size="small" @click="includeAll(selectedYm)" />
       </div>
       <p class="muted est-note">Your typical pay and bills (median of recent months). Tap one to count it in as an estimate until the real entry is in.</p>
       <div class="est-chips">
@@ -182,11 +144,11 @@ const shownEstimate = computed(() => estimateEntries.value.filter((e) => groups.
           :key="line.key"
           type="button"
           class="est-chip"
-          :aria-pressed="isIncluded(line)"
-          :title="isIncluded(line) ? 'Counted in as an estimate. Tap to take it out' : 'Count it in as an estimate'"
-          @click="toggleEstimate(line)"
+          :aria-pressed="isCounted(line)"
+          :title="isCounted(line) ? 'Counted in as an estimate. Tap to take it out' : 'Count it in as an estimate'"
+          @click="toggleEstimate(selectedYm, line)"
         >
-          <i class="pi" :class="isIncluded(line) ? 'pi-check' : 'pi-plus'" aria-hidden="true"></i>
+          <i class="pi" :class="isCounted(line) ? 'pi-check' : 'pi-plus'" aria-hidden="true"></i>
           <span>{{ line.description }}</span>
           <span class="num" :class="{ pos: line.type === 'income' }">{{ line.type === 'income' ? '+' : '' }}{{ money(line.amount) }}</span>
         </button>

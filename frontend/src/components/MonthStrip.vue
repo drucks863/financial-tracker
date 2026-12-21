@@ -5,21 +5,35 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import Select from 'primevue/select'
 import { ui } from '../store/ui'
 import { monthTotals, yearsAvailable } from '../store/finance'
+import { estimatedTotals } from '../store/estimates'
 import { MONTHS, signedMoney } from '../lib/format'
 
-const rows = computed(() => monthTotals(ui.year))
+// A month with estimates counted in (Cash flow's "Not entered yet") also gets `withEstimates`, its
+// net including them: the bar shows the recorded net solid and the net with estimates as a dashed
+// outline from the same baseline, and the figure under the month is the one with estimates.
+const rows = computed(() =>
+  monthTotals(ui.year).map((r) => {
+    const estimated = estimatedTotals(r.ym)
+    return { ...r, withEstimates: estimated.count ? r.net + estimated.net : null }
+  })
+)
 // The bars share one scale across the whole zone, and the baseline sits wherever the
 // data needs it: at the bottom when every month saved, in the middle when gains and
 // losses are as big as each other. That way small months still read against a big one.
 const ZONE = 84
 const scale = computed(() => {
-  const counted = rows.value.filter((r) => r.count)
-  const up = Math.max(0, ...counted.map((r) => r.net))
-  const down = Math.max(0, ...counted.map((r) => -r.net))
+  const nets = rows.value.flatMap((r) => [...(r.count ? [r.net] : []), ...(r.withEstimates !== null ? [r.withEstimates] : [])])
+  const up = Math.max(0, ...nets)
+  const down = Math.max(0, ...nets.map((net) => -net))
   const span = Math.max(1, up + down)
   const usable = ZONE - 2 // a pixel of headroom above and below
   return { perDollar: usable / span, baseline: 1 + (up / span) * usable }
 })
+function monthTitle(r: (typeof rows.value)[number]): string {
+  const name = MONTHS[r.month]
+  if (r.withEstimates !== null) return `${name}: net ${signedMoney(r.withEstimates)} with estimates (${r.count ? signedMoney(r.net) : '$0'} entered so far)`
+  return r.count ? `${name}: net ${signedMoney(r.net)}` : `${name}: no entries yet`
+}
 const barHeight = (net: number) => Math.max(3, Math.abs(net) * scale.value.perDollar)
 const years = computed(() => {
   const ys = yearsAvailable()
@@ -47,9 +61,9 @@ watch(() => [ui.month, ui.year], scrollToActive)
         :key="r.month"
         type="button"
         class="m"
-        :class="{ empty: !r.count }"
+        :class="{ empty: !r.count && r.withEstimates === null }"
         :aria-pressed="ui.month === r.month"
-        :title="r.count ? `${MONTHS[r.month]}: net ${signedMoney(r.net)}` : `${MONTHS[r.month]}: no entries yet`"
+        :title="monthTitle(r)"
         @click="ui.month = r.month"
       >
         <span class="bar-zone" aria-hidden="true" :style="{ '--zone': `${ZONE}px`, '--base': `${scale.baseline}px` }">
@@ -59,9 +73,17 @@ watch(() => [ui.month, ui.year], scrollToActive)
             :class="r.net >= 0 ? 'up' : 'down'"
             :style="{ height: `${barHeight(r.net)}px` }"
           ></span>
+          <span
+            v-if="r.withEstimates !== null"
+            class="bar estimate"
+            :class="r.withEstimates >= 0 ? 'up' : 'down'"
+            :style="{ height: `${barHeight(r.withEstimates)}px` }"
+          ></span>
         </span>
         <span class="label">{{ MONTHS[r.month] }}</span>
-        <span class="net num" :class="r.count ? (r.net >= 0 ? 'up' : 'down') : ''">{{ r.count ? signedMoney(r.net) : '—' }}</span>
+        <span v-if="r.withEstimates !== null" class="net num est" :class="r.withEstimates >= 0 ? 'up' : 'down'">{{ signedMoney(r.withEstimates) }}</span>
+        <span v-else class="net num" :class="r.count ? (r.net >= 0 ? 'up' : 'down') : ''">{{ r.count ? signedMoney(r.net) : '—' }}</span>
+        <span v-if="r.withEstimates !== null" class="est-mark">est.</span>
       </button>
     </div>
   </div>
@@ -154,6 +176,33 @@ watch(() => [ui.month, ui.year], scrollToActive)
   background: var(--bad);
   border-top-left-radius: 0;
   border-top-right-radius: 0;
+}
+/* Net with estimates: a dashed outline from the same baseline, a little wider than the solid
+   recorded bar so it still shows where the two overlap. */
+.bar.estimate {
+  width: 20px;
+  margin-left: -10px;
+  background: transparent;
+  border: 1.5px dashed var(--muted);
+}
+.bar.estimate.up {
+  border-color: var(--good);
+  border-bottom: 0;
+}
+.bar.estimate.down {
+  border-color: var(--bad);
+  border-top: 0;
+}
+.net.est {
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
+.est-mark {
+  margin-top: -2px;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--muted);
 }
 .label {
   font-size: 0.8125rem;

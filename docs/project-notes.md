@@ -444,6 +444,10 @@ saved in the browser only.
   paycheck or a summer power bill doesn't skew it); only subcategories seen in at least half the recent months.
   A month gets the usual entries it's still missing (one paycheck in → one more estimated; the electric bill in at
   any amount → no estimate).
+  The month strip above includes counted-in estimates (Devin, 2026-12-21: December showed a loss without them):
+  the recorded net stays a solid bar and the net with estimates is a dashed outline from the same baseline; the
+  figure under the month is the one with estimates, dashed-underlined with "est." under it. Shared state lives in
+  `store/estimates.ts`.
 - Category icons (2026-11-01, Devin wanted repeated actions quicker to scan): every category gets a PrimeIcons
   icon picked from the words in its name (`lib/category-icons.ts`, tag icon when nothing matches), shown on a tile
   tinted with the category's chart color (`CategoryIcon.vue`). Icons carry the identity, since only the top five
