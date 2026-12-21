@@ -1,7 +1,6 @@
 // The simulator pages: what-if pages that start from your real numbers and never change them.
 // App.vue maps each id to its view and lists them in their own nav section; each simulator page
-// wraps itself in components/SimulatorShell.vue. To add one (home buying is next on the todo list),
-// add it here, map its view in App.vue, and build its inputs with useScenario (lib/scenario.ts).
+// wraps itself in components/SimulatorShell.vue. To add one, add it here, map its view in App.vue, and build its inputs with useScenario (lib/scenario.ts).
 
 export interface SimulatorInfo {
   id: string
@@ -17,6 +16,12 @@ export const SIMULATORS: SimulatorInfo[] = [
     label: 'Retirement',
     icon: 'pi pi-sun',
     blurb: 'When you could retire, and how your money holds up after.'
+  },
+  {
+    id: 'mortgage',
+    label: 'Mortgage',
+    icon: 'pi pi-building',
+    blurb: 'What a home would cost each month, at closing and over the loan.'
   }
 ]
 

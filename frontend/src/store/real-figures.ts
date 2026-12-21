@@ -61,6 +61,8 @@ export const realFigures = computed(() => {
     loans,
     /** your share of rent a month from the profile's Rent and bills (items named rent), 0 when none */
     rentMonthly: pay.housing.filter((item) => /rent/i.test(item.name)).reduce((total, item) => total + item.mine, 0),
+    /** the whole household's rent a month (items named rent), before any split */
+    rentTotalMonthly: pay.housing.filter((item) => /rent/i.test(item.name)).reduce((total, item) => total + (Number(item.monthly) || 0), 0),
     recent: {
       months: months.length,
       from: months[0]?.ym ?? null,
