@@ -426,6 +426,11 @@ saved in the browser only.
   when a real category is called Other). Ranked all-time until 2026-11-01, which pushed a year's big categories
   into Other once older years were imported. Trends lists what's in Other under the chart, and its tooltip
   breaks the Other bar down by category (Devin asked why Other was so big).
+- Trends analyst section (Devin asked for "more statistics and data analyst charts", 2026-12-21). The math is in
+  `lib/trend-stats.ts` (tested): months with nothing entered are null and skipped, like the averages. Typical
+  swing is the standard deviation; trend is a least-squares line, shown per month. "vs last year" compares the
+  same months of the year before, so a part year is fair. Up/down chart colors are `good`/`bad` in
+  `lib/chart-colors.ts`, matching `--good`/`--bad`.
 - Category icons (2026-11-01, Devin wanted repeated actions quicker to scan): every category gets a PrimeIcons
   icon picked from the words in its name (`lib/category-icons.ts`, tag icon when nothing matches), shown on a tile
   tinted with the category's chart color (`CategoryIcon.vue`). Icons carry the identity, since only the top five
