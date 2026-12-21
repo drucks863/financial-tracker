@@ -681,10 +681,11 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
               <td>
                 <span class="acct">{{ a.name }}</span>
                 <small class="muted"><i class="group-dot" :style="{ background: `var(--nw-${a.group.replace(' ', '-').toLowerCase()})` }" aria-hidden="true"></i>{{ a.group }} · {{ a.note }}</small>
-                <small v-if="rothSplit(a)" class="muted roth-split num">Roth {{ money(rothSplit(a)!.roth) }} · traditional {{ money(rothSplit(a)!.traditional) }}</small>
-                <button v-if="rothEditable(a.id)" type="button" class="link roth-btn" @click="openRoth(a)">
-                  {{ rothSplit(a) ? `${pct(rothSplit(a)!.share)} Roth · change` : 'Part Roth? Set the Roth share' }}
-                </button>
+                <small v-if="rothSplit(a)" class="muted roth-split num">
+                  Roth {{ money(rothSplit(a)!.roth) }} ({{ pct(rothSplit(a)!.share) }}) · Traditional {{ money(rothSplit(a)!.traditional) }} ·
+                  <button type="button" class="link" :aria-label="`Edit the Roth share of ${a.name}`" @click="openRoth(a)">Edit</button>
+                </small>
+                <button v-else-if="rothEditable(a.id)" type="button" class="link roth-btn" @click="openRoth(a)">Part Roth? Set the Roth share</button>
               </td>
               <td class="r num" :class="{ neg: a.debt && a.value }">{{ a.debt && a.value ? `−${money(a.value)}` : money(a.value) }}</td>
               <td class="r num" :class="a.change === null || a.change === 0 ? 'muted' : a.change > 0 ? 'pos' : 'neg'">
@@ -789,7 +790,7 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
           <InputNumber v-model="rothDlg.pct" input-id="roth-share" suffix="%" :min="0" :max="100" :max-fraction-digits="2" fluid />
         </label>
         <p v-if="rothDlg.pct" class="small num">
-          Of {{ money(rothDlg.value) }}: Roth {{ money((rothDlg.value * Math.min(100, rothDlg.pct)) / 100) }} · traditional {{ money(rothDlg.value - (rothDlg.value * Math.min(100, rothDlg.pct)) / 100) }}
+          Of {{ money(rothDlg.value) }}: Roth {{ money((rothDlg.value * Math.min(100, rothDlg.pct)) / 100) }} · Traditional {{ money(rothDlg.value - (rothDlg.value * Math.min(100, rothDlg.pct)) / 100) }}
         </p>
         <div class="actions">
           <span class="grow"></span>
