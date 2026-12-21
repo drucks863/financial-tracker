@@ -7,6 +7,7 @@ import {
   claimFactor,
   estimateSocialSecurity,
   estimateWithdrawalTax,
+  splitRothParts,
   accessAgeFor,
   isBrokerage,
   lifeAt,
@@ -202,6 +203,26 @@ test('ups and downs: the middle run matches average years, and the chance drops 
   assert.ok(chanceItLasts({ ...shaky, retirementSpending: 90_000 }, 55) < chanceItLasts(shaky, 55))
   // the same inputs give the same answer
   assert.equal(chanceItLasts(shaky, 55), chanceItLasts(shaky, 55))
+})
+
+test('a 401k with a Roth share counts as a tax-free part and a pre-tax part', () => {
+  const parts = splitRothParts([
+    { name: '401k', balance: 100_000, rothShare: 0.45 },
+    { name: 'Roth IRA', balance: 10_000, rothShare: 0.5 },
+    { name: 'Taxable', balance: 5_000, rothShare: 0.5 },
+    { name: 'IRA', balance: 1_000, rothShare: 1 },
+    { name: 'HSA', balance: 2_000 }
+  ])
+  // the share only applies to accounts that can hold both kinds; an all-Roth one is just its Roth part
+  assert.deepEqual(
+    parts.map((part) => part.name),
+    ['401k (Roth part)', '401k', 'Roth IRA', 'Taxable', 'IRA (Roth part)', 'HSA']
+  )
+  near(parts[0].balance, 45_000, 1e-6)
+  near(parts[1].balance, 55_000, 1e-6)
+  const guess = estimateWithdrawalTax(parts.slice(0, 2))
+  near(guess.rate, (55_000 * 0.12) / 100_000, 0.001)
+  assert.deepEqual(guess.taxFree, ['401k (Roth part)'])
 })
 
 test('tax guess from account names', () => {

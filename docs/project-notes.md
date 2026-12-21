@@ -250,6 +250,12 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
 - The 401k is traditional (pre-tax) unless the "Roth (taxed now)" switch is on (`k401Roth`, missing = off).
   Devin's 401k was Roth for a while and is traditional now (Devin, 2026-12-21). With the switch on, the
   take-home estimate taxes pay less the other deductions, then takes the Roth 401k out after tax.
+- **Roth share on a 401k** (Devin, 2026-12-21): his 401k holds Roth money (contributions were Roth for a while)
+  and traditional money (pre-tax contributions and the match), but the brokerage window at Fidelity shows one
+  balance. So Net worth keeps one balance per month and the account has `rothShare` (0–1, set from the plan's
+  balance-by-source page, "Part Roth? Set the Roth share" under the account). Gains are shared in proportion, so
+  only new contributions move it. Net worth shows the Roth/traditional split; Retirement's tax guess counts the
+  Roth part as tax-free (`splitRothParts`). Only for Investments accounts that aren't Roth/HSA/brokerage.
 - "After housing" counts each loan's payment only in months the schedule has one due (none the month before
   the first payment, the smaller last payment in the payoff month); fixed 2026-12-21 in the math audit.
 - Rent and bills: a list of items, each with its monthly cost and your share %. Solo = 100%.

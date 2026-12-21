@@ -33,6 +33,18 @@ class FinanceServiceTest {
     private val userId = "test"
 
     @Test
+    fun `an account keeps its Roth share, kept between 0 and 1`() {
+        financeService.saveAccount(userId, Account("k", "401k", AccountGroup.INVESTMENTS, rothShare = 0.4563))
+        financeService.saveAccount(userId, Account("i", "IRA", AccountGroup.INVESTMENTS, rothShare = 1.5))
+        financeService.saveAccount(userId, Account("b", "Brokerage", AccountGroup.INVESTMENTS, rothShare = 0.0))
+        val accounts = financeService.netWorth(userId).accounts.associateBy { it.id }
+        assertEquals(0.4563, accounts.getValue("k").rothShare)
+        assertEquals(1.0, accounts.getValue("i").rothShare)
+        assertEquals(null, accounts.getValue("b").rothShare)
+        assertEquals(null, accounts.getValue("chk").rothShare)
+    }
+
+    @Test
     fun `renaming a category moves its entries`() {
         financeService.patchCategory(userId, "food", CategoryPatch(name = "Food & drink"))
         assertTrue(financeService.entries(userId, null, null).all { it.category == "Food & drink" })

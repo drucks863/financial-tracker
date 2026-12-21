@@ -8,7 +8,13 @@ enum class AccountGroup(@JsonValue val json: String) {
     CASH("Cash"), INVESTMENTS("Investments"), OTHER_ASSETS("Other assets"), DEBT("Debt")
 }
 
-data class Account(val id: String, val name: String, val group: AccountGroup)
+data class Account(
+    val id: String,
+    val name: String,
+    val group: AccountGroup,
+    /** share of the balance that's Roth money, 0–1, for a 401k holding both kinds; null for none */
+    val rothShare: Double? = null,
+)
 
 data class Snapshot(
     /** month-end date, YYYY-MM-DD */

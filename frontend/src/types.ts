@@ -31,6 +31,11 @@ export interface Account {
   id: string
   name: string
   group: AccountGroup
+  /**
+   * Share of the balance that's Roth money, 0–1, for a retirement account holding both kinds (a 401k that
+   * took Roth and traditional contributions). Null or missing: none. Applies to every month.
+   */
+  rothShare?: number | null
 }
 
 export interface Snapshot {

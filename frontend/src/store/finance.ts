@@ -416,6 +416,12 @@ export function addAccount(name: string, group: AccountGroup): Account | null {
   return a
 }
 
+/** Set the Roth share (0–1) of an account holding both Roth and traditional money; 0 or null clears it. */
+export function setRothShare(account: Account, share: number | null): void {
+  account.rothShare = share && share > 0 ? Math.min(1, share) : null
+  sendChange('PUT', `/net-worth/accounts/${encodePathPart(account.id)}`, account)
+}
+
 /* ---------- subscriptions ---------- */
 
 /** Save a subscription; `index` null adds a new one. */

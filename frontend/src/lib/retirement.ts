@@ -443,6 +443,24 @@ export const isBrokerage = (name: string): boolean => !/roth|hsa/i.test(name) &&
 /** 2026 401k limit on what you put in yourself (under 50); saving above it goes to a brokerage account. */
 export const LIMIT_401K_2026 = 24_500
 
+/** Whether an investment account can hold both Roth and traditional money (a 401k or IRA, not a Roth, HSA or brokerage account). */
+export const canHaveRothPart = (name: string): boolean => !/roth|hsa/i.test(name) && !isBrokerage(name)
+
+/**
+ * Accounts with a Roth share (a 401k holding both kinds of money) as two: "<name> (Roth part)", which the
+ * tax guess counts as tax-free, and the rest under the account's own name. Others pass through.
+ */
+export function splitRothParts(accounts: { name: string; balance: number; rothShare?: number | null }[]): { name: string; balance: number }[] {
+  return accounts.flatMap(({ name, balance, rothShare }) => {
+    const share = Math.min(1, Math.max(0, rothShare ?? 0))
+    if (!share || !canHaveRothPart(name)) return [{ name, balance }]
+    return [
+      { name: `${name} (Roth part)`, balance: balance * share },
+      { name, balance: balance * (1 - share) }
+    ].filter((part) => part.balance > 0)
+  })
+}
+
 /**
  * A starting guess for the tax on withdrawals from account names: Roth and HSA money comes out
  * tax-free, a taxable brokerage account only pays on gains (about 5% of what you take out), and
