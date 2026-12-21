@@ -7,7 +7,7 @@ import { ui, categoryRank, categoryColor } from '../store/ui'
 import { monthTotals, avgNonZero, yearGrid, yearsAvailable, categoriesOf, findCategory } from '../store/finance'
 import { planned, normName as norm } from '../store/plan'
 import { planItemsForCategory } from '../lib/plan-match'
-import { money, signedMoney, pct, MONTHS } from '../lib/format'
+import { money, signedMoney, pct, MONTHS, MONTHS_LONG, localYm } from '../lib/format'
 import { series, otherColor, ROLE, categorySeries, CATEGORY_COLOR_COUNT, good, bad } from '../lib/chart-colors'
 import { summarize, linearTrend, rollingAverage, runningTotal, categoryChanges, changeShare, lastWithData, type MonthValues } from '../lib/trend-stats'
 import { isDark } from '../lib/theme-mode'
@@ -245,11 +245,20 @@ const monthly = computed(() => {
     rate: r.map((x, m) => (has[m] && x.income ? (x.income - x.expense) / x.income : null))
   }
 })
+// This month isn't over yet, so it would always look like the lowest month. The statistics, the trend line and the
+// last-year comparison leave it out (Devin, 2026-12-21); the charts and totals still show it.
+const openMonth = computed(() => {
+  const ym = localYm()
+  return +ym.slice(0, 4) === ui.year ? +ym.slice(5, 7) - 1 : -1
+})
+const finished = (values: MonthValues): MonthValues => values.map((value, m) => (m === openMonth.value ? null : value))
+const finishedCount = computed(() => monthly.value.has.filter((has, m) => has && m !== openMonth.value).length)
+const openMonthNote = computed(() => (openMonth.value >= 0 && monthly.value.has[openMonth.value] ? `${MONTHS_LONG[openMonth.value]} is left out until it’s over.` : ''))
 const statRows = computed(() =>
   [
-    { label: 'Income', values: monthly.value.income, upIsGood: true, color: 'var(--series-income)', signed: false },
-    { label: 'Expenses', values: monthly.value.expense, upIsGood: false, color: 'var(--series-expense)', signed: false },
-    { label: 'Left over', values: monthly.value.net, upIsGood: true, color: '', signed: true }
+    { label: 'Income', values: finished(monthly.value.income), upIsGood: true, color: 'var(--series-income)', signed: false },
+    { label: 'Expenses', values: finished(monthly.value.expense), upIsGood: false, color: 'var(--series-expense)', signed: false },
+    { label: 'Left over', values: finished(monthly.value.net), upIsGood: true, color: '', signed: true }
   ].map((row) => ({ ...row, summary: summarize(row.values), slope: linearTrend(row.values)?.slope ?? null }))
 )
 /** pos/neg class for a change, given whether up is good; nothing for changes under a dollar. */
@@ -260,7 +269,7 @@ const spendTrend = computed(() => statRows.value[1].slope)
 const lastYear = computed(() => {
   const year = ui.year - 1
   if (!yearsAvailable().includes(year)) return null
-  const months = monthly.value.has.flatMap((has, m) => (has ? [m] : []))
+  const months = monthly.value.has.flatMap((has, m) => (has && m !== openMonth.value ? [m] : []))
   if (!months.length) return null
   const before = monthTotals(year)
   const sum = (list: { income: number; expense: number }[], key: 'income' | 'expense') => months.reduce((a, m) => a + list[m][key], 0)
@@ -347,9 +356,10 @@ const leftOverChart = computed<ChartBuilder>(() => {
 const spendingChart = computed<ChartBuilder>(() => {
   const { expense } = monthly.value
   const smooth = rollingAverage(expense, 3)
-  const fit = linearTrend(expense)
-  const first = expense.findIndex((v) => v !== null)
-  const last = lastWithData(expense)
+  const done = finished(expense)
+  const fit = linearTrend(done)
+  const first = done.findIndex((v) => v !== null)
+  const last = lastWithData(done)
   const line = MONTHS.map((_, m) => (fit && m >= first && m <= last ? fit.intercept + fit.slope * m : null))
   return (dark, c) => ({
     type: 'bar',
@@ -541,7 +551,7 @@ const changes = computed(() => {
         <div>
           <h2>Statistics, {{ ui.year }}</h2>
           <p class="muted">
-            Over the {{ stats.months }} {{ stats.months === 1 ? 'month' : 'months' }} with entries. Typical swing is how far a usual month lands from the average (standard deviation). Trend is the
+            Over the {{ finishedCount }} finished {{ finishedCount === 1 ? 'month' : 'months' }} with entries. {{ openMonthNote }} Typical swing is how far a usual month lands from the average (standard deviation). Trend is the
             straight line that best fits the months, as a change per month.
           </p>
         </div>
@@ -683,9 +693,9 @@ const changes = computed(() => {
             <h2>Spending, smoothed</h2>
             <p class="muted">
               <template v-if="spendTrend !== null">
-                Trending <span :class="tone(spendTrend, false)">{{ spendTrend >= 0 ? 'up' : 'down' }} {{ money(Math.abs(spendTrend)) }} a month</span> this year.
+                Trending <span :class="tone(spendTrend, false)">{{ spendTrend >= 0 ? 'up' : 'down' }} {{ money(Math.abs(spendTrend)) }} a month</span> this year<template v-if="openMonthNote">, not counting {{ MONTHS_LONG[openMonth] }}</template>.
               </template>
-              <template v-else>The trend line shows once there are three months.</template>
+              <template v-else>The trend line shows once there are three finished months.</template>
             </p>
           </div>
         </div>
