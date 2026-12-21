@@ -20,15 +20,17 @@ object PlanCalculator {
         val your401k = grossPay * plan.k401
         val company401k = grossPay * plan.match
         val otherDeductions = plan.deductions.sumOf { it.perPaycheck }
-        // Estimate: what's left after 401k and other deductions, taxed at the effective rate.
-        val taxablePay = max(0.0, grossPay - your401k - otherDeductions)
+        // Estimate: pay less pre-tax deductions, taxed at the effective rate, less a Roth 401k (taken after tax).
+        val pretax401k = if (plan.k401Roth) 0.0 else your401k
+        val taxablePay = max(0.0, grossPay - pretax401k - otherDeductions)
         val taxes = taxablePay * plan.taxRate
-        val estimatedTakeHome = taxablePay - taxes
+        val estimatedTakeHome = max(0.0, taxablePay - taxes - (your401k - pretax401k))
         val takeHome = plan.takeHome ?: estimatedTakeHome
 
         val housingLines = plan.housing.map { cost -> HousingLine(cost, cost.monthly * cost.share) }
         val loanLines = plan.loans.map { loan -> LoanLine(loan, LoanMath.summary(loan, yearMonth)) }
-        val loanPayments = loanLines.filter { it.summary.balance > 0 }.sumOf { it.summary.payment }
+        // what each loan has due this month: nothing before the first payment, the last payment in the payoff month
+        val loanPayments = loanLines.sumOf { line -> line.summary.rows.firstOrNull { it.ym == yearMonth }?.payment ?: 0.0 }
 
         val monthlyTakeHome = toMonthly(takeHome)
         val myMonthlyHousing = housingLines.sumOf { it.mine }

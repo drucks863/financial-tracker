@@ -34,11 +34,13 @@ export const planned = computed(() => {
   const k401 = gross * p.k401
   const match = gross * p.match
   const deductions = p.deductions.reduce((a, d) => a + (Number(d.perPaycheck) || 0), 0)
-  // Estimate: what's left after 401k and other deductions, taxed at the effective rate.
-  // Close enough for planning; the real figure can be entered instead.
-  const taxable = Math.max(0, gross - k401 - deductions)
+  // Estimate: pay less pre-tax deductions, taxed at the effective rate, less a Roth 401k (taken after tax).
+  // Close enough for planning; the real figure can be entered instead. A 401k is Roth unless set otherwise
+  // (Devin's is); before 2026-12-21 it was always taken before tax, which overstated take-home.
+  const roth = p.k401Roth !== false
+  const taxable = Math.max(0, gross - (roth ? 0 : k401) - deductions)
   const taxes = taxable * p.taxRate
-  const estTakeHome = taxable - taxes
+  const estTakeHome = Math.max(0, taxable - taxes - (roth ? k401 : 0))
   const takeHome = p.takeHome ?? estTakeHome
 
   // Monthly housing
@@ -46,9 +48,15 @@ export const planned = computed(() => {
   const housingTotal = housing.reduce((a, h) => a + (Number(h.monthly) || 0), 0)
   const housingMine = housing.reduce((a, h) => a + h.mine, 0)
 
-  // Loans: this month's payment for each one still being paid
-  const loans = (p.loans ?? []).map((l) => ({ loan: l, ...loanSummary(l) }))
-  const loanPayments = loans.reduce((a, l) => a + (l.balance > 0 ? l.payment : 0), 0)
+  // Loans: the payment each one has due this month, from its schedule. That's nothing before the first payment
+  // and the (often smaller) last payment in the payoff month; before 2026-12-21 it went by the balance, which
+  // counted a payment the month before the first and dropped the last one.
+  const ym = localYm()
+  const loans = (p.loans ?? []).map((l) => {
+    const summary = loanSummary(l, ym)
+    return { loan: l, ...summary, dueThisMonth: summary.rows.find((row) => row.ym === ym)?.payment ?? 0 }
+  })
+  const loanPayments = loans.reduce((a, l) => a + l.dueThisMonth, 0)
 
   const takeHomeMonthly = toMonthly(takeHome)
   const savedMonthly = toMonthly(k401 + match + deductions)

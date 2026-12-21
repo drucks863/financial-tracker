@@ -120,7 +120,7 @@ const suggestion = computed<{ amount: number; label: string } | null>(() => {
   }
   for (const l of n.loans) {
     const name = norm(l.loan.name)
-    if (l.balance > 0 && (sameName(sub, name) || (name.includes('mortgage') && cat.includes('mortgage') && sub.includes('mortgage')))) return { amount: cents(l.payment), label: `${l.loan.name} payment` }
+    if ((l.balance > 0 || l.dueThisMonth > 0) && (sameName(sub, name) || (name.includes('mortgage') && cat.includes('mortgage') && sub.includes('mortgage')))) return { amount: cents(l.dueThisMonth || l.payment), label: `${l.loan.name} payment` }
   }
   for (const h of n.housing) {
     if (sameName(sub, norm(h.name)) && h.mine > 0) return { amount: cents(h.mine), label: `your share of ${h.name.toLowerCase()}` }

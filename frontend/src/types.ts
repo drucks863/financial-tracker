@@ -115,6 +115,8 @@ export interface Plan {
   takeHome: number | null
   /** my 401k contribution, share of salary 0–1 */
   k401: number
+  /** whether that 401k is Roth (taken after tax); missing counts as Roth */
+  k401Roth?: boolean
   /** company 401k contribution, share of salary 0–1 */
   match: number
   /** other paycheck deductions (HSA...) */

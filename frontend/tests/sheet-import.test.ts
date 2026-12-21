@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as XLSX from 'xlsx'
-import { parseCashFlowWorkbook, parseNetWorthWorkbook, yearFromFileName } from '../src/lib/sheet-import.ts'
+import { num, parseCashFlowWorkbook, parseNetWorthWorkbook, yearFromFileName } from '../src/lib/sheet-import.ts'
 import type { EntryDraft } from '../src/types.ts'
 
 type Grid = (string | number | null)[][]
@@ -292,4 +292,14 @@ test('Cash Flow workbook: a negative Expenses tab total (a refund) is kept', asy
   assert.deepEqual(problems, [])
   assert.equal(sum(entries, (e) => e.type === 'expense' && e.date === '2026-02-01'), -15)
   assert.equal(sum(entries, (e) => e.type === 'expense' && e.date === '2026-01-01'), 200)
+})
+
+test('amounts in text: minus signs, parentheses, dollar signs, decimal commas', () => {
+  assert.equal(num('−53.20'), -53.2)
+  assert.equal(num('−$1,200'), -1200)
+  assert.equal(num('-53,20'), -53.2)
+  assert.equal(num('(75.00)'), -75)
+  assert.equal(num('$5,320'), 5320)
+  assert.equal(num(''), null)
+  assert.equal(num('n/a'), null)
 })
