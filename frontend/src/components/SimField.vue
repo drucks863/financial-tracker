@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// One input on a Plan page. Shows where the starting value came from, and once you've changed it,
-// a dot and a one-tap way back to your real number.
+// One input on a simulator page. Shows where the starting value came from, and once you've changed it,
+// a dot and a one-tap way back to your real number. The hint shows while the field has focus.
 defineProps<{
   label: string
   /** you changed it on this page */
@@ -28,7 +28,7 @@ const emit = defineEmits<{ reset: [] }>()
       <button type="button" class="back" @click="emit('reset')">Reset</button>
     </small>
     <small v-else-if="source" class="origin muted">From {{ source }}</small>
-    <small v-if="hint" class="muted">{{ hint }}</small>
+    <small v-if="hint" class="hint muted">{{ hint }}</small>
   </div>
 </template>
 
@@ -68,6 +68,10 @@ small {
 }
 .origin {
   color: var(--ink-2);
+}
+/* Hints show while you're working in the field, so the page reads as a short list of numbers. */
+.sim-field:not(:focus-within) .hint {
+  display: none;
 }
 .back {
   border: 0;
