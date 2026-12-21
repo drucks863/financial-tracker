@@ -247,6 +247,11 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
 - The app does the math. Inputs: yearly salary, pay frequency (weekly, every two weeks, twice
   a month, monthly), effective tax rate, your 401k % and company 401k %, other paycheck
   deductions as amounts per paycheck (HSA...), optional actual take-home per paycheck.
+- The 401k is Roth unless the "Roth (taxed now)" switch is off (`k401Roth`, missing = Roth, since Devin's is):
+  the take-home estimate taxes pay less the other deductions, then takes the Roth 401k out after tax. Before
+  2026-12-21 it always took the 401k out before tax (~$66/mo high on a $3,000 paycheck at 10%).
+- "After housing" counts each loan's payment only in months the schedule has one due (none the month before
+  the first payment, the smaller last payment in the payoff month); fixed 2026-12-21 in the math audit.
 - Rent and bills: a list of items, each with its monthly cost and your share %. Solo = 100%.
   No separate solo/split switch and no "everyday spending" section (Devin, 2026-10-24).
 - Stored as `plan` on the data (`types.ts` `Plan`); derived figures in `store/plan.ts` (`planned`).

@@ -534,7 +534,7 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
         <p class="hero-num num">{{ money(last.total) }}</p>
         <p v-if="last.debt" class="muted small num">{{ money(last.assets) }} assets · −{{ money(last.debt) }} debt</p>
         <p v-if="peak && all.length > 1" class="muted small num peak">
-          <template v-if="peak.date === last.date"><span class="pos">All-time high</span> this month</template>
+          <template v-if="peak.date === last.date || last.total > peak.total - 0.5"><span class="pos">All-time high</span> this month</template>
           <template v-else>All-time high {{ money(peak.total) }} in {{ shortDate(peak.date) }} · <span class="neg">{{ signedMoney(last.total - peak.total) }}</span> since</template>
         </p>
       </div>

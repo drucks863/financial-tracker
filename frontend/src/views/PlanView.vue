@@ -50,6 +50,12 @@ function toggleProperty(l: Loan, on: boolean): void {
 }
 const loanInfo = (id: string) => n.value.loans.find((x) => x.loan.id === id)
 
+// A 401k is Roth unless switched off (taken after tax, so it doesn't lower the tax in the estimate).
+const k401Roth = computed<boolean>({
+  get: () => p.value.k401Roth !== false,
+  set: (on) => (p.value.k401Roth = on)
+})
+
 const takeHomeActual = computed<boolean>({
   get: () => p.value.takeHome !== null,
   set: (on) => (p.value.takeHome = on ? Math.round(n.value.paycheck.estTakeHome * 100) / 100 : null)
@@ -208,11 +214,15 @@ const signed = (v: number) => (v < -0.004 ? `−${money(-v)}` : money(v))
         <section class="panel">
           <h2>Contributions</h2>
           <div class="grid">
-            <label class="field">
-              <span>Your 401k</span>
-              <InputNumber v-model="k401Pct" suffix="%" :min="0" :max="100" :max-fraction-digits="2" fluid />
+            <div class="field">
+              <label for="k401-pct">Your 401k</label>
+              <InputNumber v-model="k401Pct" input-id="k401-pct" suffix="%" :min="0" :max="100" :max-fraction-digits="2" fluid />
               <small class="muted">{{ money2(n.paycheck.k401) }} a paycheck</small>
-            </label>
+              <label class="switch roth-switch">
+                <ToggleSwitch v-model="k401Roth" />
+                <span>Roth (taxed now)</span>
+              </label>
+            </div>
             <label class="field">
               <span>Company 401k</span>
               <InputNumber v-model="matchPct" suffix="%" :min="0" :max="100" :max-fraction-digits="2" fluid />
@@ -497,6 +507,9 @@ h3 {
   margin-top: 16px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
+}
+.roth-switch {
+  margin-top: 4px;
 }
 .switch {
   display: inline-flex;

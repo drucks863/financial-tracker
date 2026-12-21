@@ -35,6 +35,7 @@ import type { ParsedEntries, ParsedNetWorth } from '../lib/io'
 import { useExport } from '../lib/use-export'
 import type { Category, EntryType, Subscription } from '../types'
 import CategoryIcon from '../components/CategoryIcon.vue'
+import { chargesPerMonth } from '../lib/billing'
 
 // The non-plan tabs of the financial profile: one group of panels per tab.
 defineProps<{ section: 'categories' | 'subscriptions' | 'files' }>()
@@ -205,17 +206,8 @@ const subsMonthly = computed(() =>
     return a + p * chargesPerMonth(s.frequency)
   }, 0)
 )
-// How many times a month each billing frequency charges (sheet values are free text).
-function chargesPerMonth(frequency: string): number {
-  const normalized = (frequency || '').toLowerCase()
-  if (normalized.startsWith('year') || normalized.startsWith('annual')) return 1 / 12
-  if (normalized.startsWith('semi')) return 1 / 6
-  if (normalized.startsWith('quarter')) return 1 / 3
-  if (normalized.startsWith('week')) return 52 / 12
-  return 1
-}
 
-const FREQUENCIES = ['Monthly', 'Yearly', 'Semiannual', 'Quarterly', 'Weekly']
+const FREQUENCIES = ['Monthly', 'Yearly', 'Semiannual', 'Quarterly', 'Weekly', 'Biweekly']
 const SUB_KINDS = ['Essential', 'Discretionary']
 const blankSub = (): Subscription => ({ service: '', price: null, category: 'Discretionary', frequency: 'Monthly', when: '', from: '' })
 const subEdit = reactive({ open: false, index: null as number | null, form: blankSub(), error: '' })

@@ -36,6 +36,8 @@ data class Plan(
     val takeHome: Double? = null,
     /** my 401k contribution, share of salary 0–1 */
     val k401: Double = 0.0,
+    /** whether that 401k is Roth (taken after tax) */
+    val k401Roth: Boolean = true,
     /** company 401k contribution, share of salary 0–1 */
     val match: Double = 0.0,
     val deductions: List<PayDeduction> = emptyList(),

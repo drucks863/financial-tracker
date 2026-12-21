@@ -31,9 +31,11 @@ async function readWorkbook(file: Blob): Promise<XLSX.WorkBook> {
 }
 const sheetRows = (sheet: XLSX.WorkSheet): Rows => XLSX.utils.sheet_to_json<Cell[]>(sheet, { header: 1, raw: true, defval: null })
 
-const num = (v: Cell): number | null => {
-  if (typeof v === 'number') return v
-  if (typeof v === 'string') {
+export const num = (cell: Cell): number | null => {
+  if (typeof cell === 'number') return cell
+  if (typeof cell === 'string') {
+    // a typographic minus sign ("−53.20", U+2212) is a minus
+    const v = cell.replace(/\u2212/g, '-')
     // "53,20" is a typo for 53.20 (a comma followed by exactly two digits), not 5,320
     const decimalComma = /^\s*-?\$?\d+,\d{2}\s*$/.test(v)
     const s = (decimalComma ? v.replace(',', '.') : v).replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1')
