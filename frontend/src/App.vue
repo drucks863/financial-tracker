@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, type Component } from 'vue'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
 import Toast from 'primevue/toast'
 import Button from 'primevue/button'
 import EntryDialog from './components/EntryDialog.vue'
@@ -9,6 +9,7 @@ import TrendsView from './views/TrendsView.vue'
 import NetWorthView from './views/NetWorthView.vue'
 import PlanView from './views/PlanView.vue'
 import RetirementView from './views/RetirementView.vue'
+import MortgageView from './views/MortgageView.vue'
 import { state } from './store/finance'
 import { sync } from './lib/api'
 import { ui, isProfileTab } from './store/ui'
@@ -17,7 +18,7 @@ import { SIMULATORS, isSimulator } from './lib/simulators'
 // Pages showing your real data come first in the nav; the simulator pages (what-if pages, listed
 // in lib/simulators.ts) sit in their own section below, so it's clear which numbers are real.
 type Section = 'real' | 'plan' | 'hidden'
-const SIMULATOR_VIEWS: Record<string, Component> = { retirement: RetirementView }
+const SIMULATOR_VIEWS: Record<string, Component> = { retirement: RetirementView, mortgage: MortgageView }
 const VIEWS: { id: string; label: string; icon: string; component: Component; section: Section }[] = [
   { id: 'overview', label: 'Overview', icon: 'pi pi-home', component: OverviewView, section: 'real' },
   { id: 'cashflow', label: 'Cash flow', icon: 'pi pi-list', component: CashFlowView, section: 'real' },
@@ -33,7 +34,6 @@ const reload = () => location.reload()
 
 const NAV = VIEWS.filter((v) => v.section === 'real')
 const PLAN_NAV = VIEWS.filter((v) => v.section === 'plan')
-// Phones have room for one simulator tab: it opens the first simulator (each simulator links to the others).
 const onPlanPage = computed(() => isSimulator(current.value))
 const me = computed(() => {
   // with Google sign-in, the Google name and photo; otherwise the name typed on the profile
@@ -49,6 +49,15 @@ const me = computed(() => {
 
 const current = ref('overview')
 const view = computed(() => VIEWS.find((v) => v.id === current.value) || VIEWS[0])
+
+// Phones: a More tab opens a small menu with the calculators and the financial profile.
+const moreOpen = ref(false)
+const inMore = computed(() => onPlanPage.value || current.value === 'plan')
+function pick(id: string): void {
+  moreOpen.value = false
+  go(id)
+}
+watch(current, () => (moreOpen.value = false))
 
 // Routes are view ids; the profile also takes a tab ("plan/categories").
 // "#data" is the old Data page, now the profile's Import & export tab.
@@ -121,12 +130,14 @@ onMounted(() => {
       <button
         type="button"
         class="nav-item plan-tab"
-        :aria-label="PLAN_NAV[0].label"
-        :aria-current="onPlanPage ? 'page' : undefined"
-        @click="go(PLAN_NAV[0].id)"
+        aria-label="More: calculators and financial profile"
+        aria-haspopup="menu"
+        :aria-expanded="moreOpen"
+        :aria-current="inMore ? 'page' : undefined"
+        @click="moreOpen = !moreOpen"
       >
-        <i :class="PLAN_NAV[0].icon" aria-hidden="true"></i>
-        <span class="full">Retire</span>
+        <i class="pi pi-ellipsis-h" aria-hidden="true"></i>
+        <span class="full">More</span>
       </button>
       <button type="button" class="me" :aria-current="current === 'plan' ? 'page' : undefined" :aria-label="`${me.name || 'You'}: financial profile`" @click="go('plan')">
         <span class="avatar" aria-hidden="true">
@@ -152,6 +163,38 @@ onMounted(() => {
       </div>
       <component :is="view.component" @navigate="go" />
     </main>
+
+    <!-- Phones: the More tab's menu, above the tab bar -->
+    <Transition name="more">
+      <div v-if="moreOpen" class="more-backdrop" @click="moreOpen = false">
+        <div class="more-sheet" role="menu" aria-label="More" @click.stop>
+          <p class="more-label">Calculators</p>
+          <button
+            v-for="v in PLAN_NAV"
+            :key="v.id"
+            type="button"
+            role="menuitem"
+            class="more-item sim"
+            :aria-current="current === v.id ? 'page' : undefined"
+            @click="pick(v.id)"
+          >
+            <i :class="v.icon" aria-hidden="true"></i>
+            <span>{{ v.label }}</span>
+          </button>
+          <button type="button" role="menuitem" class="more-item profile" :aria-current="current === 'plan' ? 'page' : undefined" @click="pick('plan')">
+            <span class="avatar" aria-hidden="true">
+              <img v-if="me.pictureUrl" :src="me.pictureUrl" alt="" referrerpolicy="no-referrer" />
+              <template v-else-if="me.initials">{{ me.initials }}</template>
+              <i v-else class="pi pi-user"></i>
+            </span>
+            <span class="me-text">
+              <span>{{ me.name || 'You' }}</span>
+              <small>Financial profile</small>
+            </span>
+          </button>
+        </div>
+      </div>
+    </Transition>
 
     <EntryDialog />
     <Toast position="top-center" />
@@ -234,6 +277,9 @@ onMounted(() => {
   cursor: pointer;
 }
 .nav-item .pi {
+  display: grid;
+  place-items: center;
+  height: 24px;
   font-size: 1.15rem;
 }
 .nav-item[aria-current='page'] {
@@ -242,22 +288,95 @@ onMounted(() => {
 .nav-item[aria-current='page'] .pi {
   color: var(--brand);
 }
-/* Simulators: on phones a thin divider and one Retire tab; the simulators are listed on desktop. */
+/* Simulators: on phones they're in the More tab's menu; on desktop they're listed under a dashed divider. */
 .nav-section {
-  flex: none;
-  align-self: center;
-  width: 1px;
-  height: 28px;
-  border-left: 1px dashed var(--line);
+  display: none;
+}
+.more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  background: rgb(0 0 0 / 0.35);
+}
+.more-sheet {
+  position: absolute;
+  right: max(8px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--nav-h) + 8px + env(safe-area-inset-bottom, 0px));
+  width: min(260px, calc(100vw - 16px));
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+}
+.more-label {
+  margin: 2px 8px 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.more-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  text-align: left;
+  cursor: pointer;
+}
+.more-item .pi {
+  width: 18px;
+  text-align: center;
+  color: var(--ink-2);
+}
+/* what-if pages: dashed, like their nav items on desktop */
+.more-item.sim[aria-current='page'] {
+  outline: 1px dashed var(--muted);
+  outline-offset: -1px;
+}
+.more-item.sim[aria-current='page'] .pi {
+  color: var(--brand);
+}
+.more-item.profile {
+  margin-top: 6px;
+  padding-top: 8px;
+  padding-bottom: 6px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+}
+.more-item.profile[aria-current='page'] {
+  background: var(--panel-2);
+}
+.more-item .me-text {
+  display: grid;
+}
+.more-item small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.more-enter-active,
+.more-leave-active {
+  transition: opacity 0.12s ease;
+}
+.more-enter-from,
+.more-leave-to {
+  opacity: 0;
 }
 .sim-item {
   display: none;
 }
 
-/* Avatar: opens the financial profile. A tab on phones, the bottom-left corner of the rail on desktop. */
+/* Avatar: opens the financial profile. In the More menu on phones, the bottom-left corner of the rail on desktop. */
 .me {
   flex: 1;
-  display: grid;
+  display: none;
   justify-items: center;
   align-content: center;
   gap: 3px;
@@ -314,6 +433,7 @@ onMounted(() => {
     position: sticky;
     top: 0;
     height: 100vh;
+    display: flex;
     flex-direction: column;
     justify-content: flex-start;
     gap: 2px;
@@ -394,7 +514,8 @@ onMounted(() => {
     outline: 1px dashed var(--muted);
     outline-offset: -1px;
   }
-  .plan-tab {
+  .plan-tab,
+  .more-backdrop {
     display: none;
   }
   .me {

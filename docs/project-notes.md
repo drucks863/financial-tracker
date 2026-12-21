@@ -277,9 +277,11 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
 - Devin wants "playground" pages that start from his real numbers and let him tweak them without changing
   anything saved. First one: **Retirement** (`#retirement`). Home budgeting is next on the todo list.
 - **Nav**: real-data pages (Overview, Cash flow, Net worth, Trends) first; the simulators sit under a dashed
-  plain dashed divider on desktop. Phones get one **Retire** tab after a dashed divider, opening the first
-  simulator; once there are several, `SimulatorShell` shows links between them. Input panels are dashed, so
-  scratch numbers never look like saved ones.
+  plain dashed divider on desktop. Phones have five tabs (Devin, 2026-12-21: "the tabs are getting a little
+  cramped on mobile"): the four real-data pages and **More**, which opens a small menu above the tab bar with the
+  calculators (Retirement, Mortgage) and the financial profile (avatar). The old Retire and avatar tabs are gone
+  on phones. `SimulatorShell` shows links between simulators. Input panels are dashed, so scratch numbers never
+  look like saved ones.
 - **No "plan" wording on these pages** (Devin, 2026-12-21): no "Plan" nav label, kicker or field names. The
   Retirement page was simplified the same day: only You and Saving start open, Family, Home, Markets and
   In retirement fold away with a status ("Left out", "2 changed"), the spending target sits under You, and
@@ -375,6 +377,32 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   optional **part-time work after retiring** (`partTimeYearly` after tax, until `partTimeUntilAge`, a budget row).
   His result was driven by ~$14.6k/mo needed at 55 (target + extra for two + insurance for two + college + home)
   with Social Security only at 67 — the math was right; the extra-for-two default was the overstated input.
+
+- **Mortgage** (`#mortgage`, Devin 2026-12-21: "pretty detailed and as accurate as possible", next to Retirement).
+  Math in `lib/mortgage.ts` (tested in `tests/mortgage.test.ts`), month by month like a lender's schedule: fixed
+  principal and interest; extra principal monthly and once a year (with the 12th payment) comes off the balance;
+  escrow = property tax (share of the price) and insurance as a twelfth of the year's bill, rising yearly with HOA by
+  `costGrowth`; PMI only under 20% down, a yearly share of the original loan, until the balance reaches 78% of the
+  price (automatic cancellation) or mid-term; upkeep (share of value) is shown as "all-in cost to own" but isn't in
+  the payment. Closing is this month, first payment the month after next. **Your share** splits every figure
+  (default = your share of the profile's rent items, so buying with a partner works out of the box). Affordability
+  uses your salary only: payment ÷ gross (28%), plus profile loan payments (36%), vs your rent share, and your
+  share of cash to close vs Net worth Cash. Charts: Balance (value, equity, owed), Yearly costs (stacked), Rent vs
+  buy (`rentVsBuy`: both sides spend the same each month and whoever pays less invests the gap; the renter also
+  invests the cash to close; buying = value after selling costs − balance; break-even year). Year-by-year table.
+  Defaults are US figures (NAR median $410k, Freddie Mac ~7.2% Dec 2026, 1% tax, ~$2,400 insurance, 0.7% PMI,
+  3% closing, 1% upkeep). No mortgage interest deduction, FHA insurance or capital gains tax.
+  **State checks** (Devin, 2026-12-21: "state specific checks too, like florida specific insurance rates"): a State
+  picker (kept per browser in `financial-tracker.mortgage-state`, outside the scenario so untouched fields follow it)
+  sets the starting property tax rate (Tax Foundation effective rates via Rocket Mortgage, 2024 data; new-buyer
+  rates for FL 1.6% and CA 1.15% where caps make the all-owner average misleading), insurance (NerdWallet May 2026
+  state averages for $400k dwelling, scaled to the price) and, in `lib/states.ts`, Florida's homestead exemption
+  ($25k all taxes + $25k non-school, counted as $41,250 assuming school is 35% of millage), Save Our Homes 3% tax
+  cap and mortgage taxes at closing (doc stamps 0.35% + intangible 0.2% of the loan). New inputs: year built,
+  roof year, homestead exemption, property tax rise, special assessments (CDD), flood insurance, state mortgage
+  taxes. A "<State> checks" panel lists what to look up: FL tax reset on sale, homestead, 4-point inspection
+  (30+ years), roof age vs the 15-year rule, wind mitigation, flood zones, mortgage taxes, CDDs, a real quote;
+  CA Prop 13, Mello-Roos, earthquake/wildfire; TX homestead; others use the address's own rate and insurance.
 
 ## The Google Sheets are reference only
 
