@@ -31,7 +31,7 @@ const type = ref<EntryType>('expense')
 const query = ref('')
 const collapsed = reactive<Record<string, boolean>>({})
 
-/* ---------- estimates: typical pay, rent and utilities not entered yet (store/estimates.ts) ---------- */
+/* ---------- estimates: typical pay, rent/mortgage and utilities not entered yet (store/estimates.ts) ---------- */
 const estimateLines = computed<EstimateLine[]>(() => estimateLinesFor(selectedYm.value))
 const isCounted = (line: EstimateLine) => isIncluded(selectedYm.value, line)
 const includedLines = computed(() => includedLinesFor(selectedYm.value))
@@ -137,7 +137,7 @@ const shownEstimate = computed(() => estimateEntries.value.filter((e) => groups.
         <h2 id="estimates-title">Not entered yet</h2>
         <Button v-if="notIncluded.length > 1" label="Add all" text size="small" @click="includeAll(selectedYm)" />
       </div>
-      <p class="muted est-note">Your typical pay and bills (median of recent months). Tap one to count it in as an estimate until the real entry is in.</p>
+      <p class="muted est-note">Your typical pay, rent or mortgage and utility bills (median of recent months). Tap one to count it in as an estimate until the real entry is in.</p>
       <div class="est-chips">
         <button
           v-for="line in estimateLines"

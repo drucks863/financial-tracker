@@ -471,8 +471,9 @@ saved in the browser only.
   it in as a dashed "Estimate" row (totals then say "est."); tapping the row opens Add entry prefilled. Which chips
   are counted in is kept per browser (localStorage `financial-tracker.cashflow-estimates`), never saved as entries,
   and other pages show recorded entries only. Math in `lib/estimates.ts` (tested): per subcategory of the wage
-  income categories (`isWageCategory`: Wages, Salary, Pay...) and the essential expense categories (rent,
-  utilities), over the 6 months before; **median** entry amount and median entries per month (so a bonus, a third
+  income categories (`isWageCategory`: Wages, Salary, Pay...) and the rent/mortgage and utility expense
+  categories by name (`isHousingOrUtilityCategory`; Devin, 2026-12-21: nothing other than pay, rent/mortgage and
+  utilities, so other categories marked essential don't get estimates), over the 6 months before; **median** entry amount and median entries per month (so a bonus, a third
   paycheck or a summer power bill doesn't skew it); only subcategories seen in at least half the recent months.
   A month gets the usual entries it's still missing (one paycheck in → one more estimated; the electric bill in at
   any amount → no estimate).

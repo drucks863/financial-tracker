@@ -1,4 +1,4 @@
-// Month estimates: typical paychecks, rent and utility bills for a month that isn't filled in yet,
+// Month estimates: typical paychecks, rent/mortgage and utility bills for a month that isn't filled in yet,
 // so the Overview can show roughly where the month will land. Estimates are never saved as entries;
 // a line goes away as soon as its real entries are in.
 //
@@ -56,6 +56,16 @@ export function shiftYm(ym: string, months: number): string {
 const norm = (name: string) => name.toLowerCase().replace(/[^a-z]/g, '')
 /** Income categories that hold pay: "Wages", "Salary", "Paycheck", "Pay". */
 export const isWageCategory = (name: string): boolean => /wage|salar|paycheck|^pay$/.test(norm(name))
+/**
+ * Expense categories the Cash flow estimates cover: rent or mortgage and utilities ("Rent/Mortgage",
+ * "Rent", "Mortgage", "Housing", "Utilities"). Devin, 2026-12-21: besides pay, nothing else, not even
+ * other categories marked essential.
+ */
+export const isHousingOrUtilityCategory = (name: string): boolean =>
+  name
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .some((word) => /^(rent|rents|rental|mortgage|mortgages|housing|utility|utilities)$/.test(word))
 
 /**
  * Estimated lines for `ym`.
