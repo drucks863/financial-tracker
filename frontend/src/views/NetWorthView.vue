@@ -564,7 +564,7 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
     <section class="panel">
       <div class="panel-head">
         <div>
-          <h2>Over time</h2>
+          <h2>History</h2>
           <p class="muted">{{ viewNote }}</p>
         </div>
         <div class="chart-ctrls">
@@ -572,7 +572,7 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
           <SelectButton v-if="shownView !== 'yoy'" v-model="range" :options="RANGES" option-label="label" option-value="value" :allow-empty="false" size="small" aria-label="Range" />
         </div>
       </div>
-      <BaseChart :build="chart" height="300px" :label="`Net worth over time: ${VIEWS.find((v) => v.value === shownView)?.label}`" />
+      <BaseChart :build="chart" height="300px" :label="`Net worth history: ${VIEWS.find((v) => v.value === shownView)?.label}`" />
       <div v-if="shownView === 'change'" class="legend">
         <span><i class="swatch" style="background: var(--good)"></i>Went up</span>
         <span><i class="swatch" style="background: var(--bad)"></i>Went down</span>
