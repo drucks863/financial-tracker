@@ -114,7 +114,6 @@ export interface CheckContext {
   loan: number
   /** 0 when not entered */
   yearBuilt: number
-  roofYear: number
   insuranceYearly: number
   floodInsuranceYearly: number
   assessmentsYearly: number
@@ -137,7 +136,6 @@ const percent = (value: number) => `${Math.round(value * 10000) / 100}%`
 export function stateChecks(state: StateInfo, context: CheckContext): StateCheck[] {
   const checks: StateCheck[] = []
   const age = context.yearBuilt > 0 ? context.thisYear - context.yearBuilt : null
-  const roofAge = context.roofYear > 0 ? context.thisYear - context.roofYear : null
   const averageInsurance = (state.insurance * context.price) / INSURANCE_BASIS
 
   if (state.code === 'FL') {
@@ -156,27 +154,17 @@ export function stateChecks(state: StateInfo, context: CheckContext): StateCheck
         : { level: 'info', title: 'No homestead exemption', text: 'Fine for a rental or second home. If you’ll live there, the homestead exemption saves about $650–700 a year at typical millage, and caps how fast the taxable value can rise.' }
     )
     if (age === null)
-      checks.push({ level: 'info', title: 'Add the year built', text: 'Florida insurers price and accept homes by age: older homes need a 4-point inspection and often cost more to insure.' })
+      checks.push({ level: 'info', title: 'Add the year built', text: 'Under More costs. Florida insurers price and accept homes by age: older homes need a 4-point inspection and often cost more to insure.' })
     else if (age >= 30)
       checks.push({
         level: 'warn',
         title: `4-point inspection (${age} years old)`,
         text: 'Most Florida insurers ask for one on homes about 30 years or older: roof, electrical, plumbing and heating/cooling. Old wiring (fuse boxes, aluminum), polybutylene pipes or an old water heater can mean a higher premium, repairs before coverage, or a refusal.'
       })
-    if (roofAge === null)
-      checks.push({ level: 'info', title: 'Add the roof’s age', text: 'The roof is the biggest factor in Florida home insurance. Check the permit date in the listing or the county’s permit records.' })
-    else if (roofAge >= 15)
-      checks.push({
-        level: 'warn',
-        title: `Roof is ${roofAge} years old`,
-        text: 'Florida law stops insurers refusing a roof under 15 years old just for its age, if an inspection shows 5+ years of life left. Past 15, many won’t write a shingle roof, or charge much more. Budget for a new roof (often $15,000–$30,000) or ask for a credit.'
-      })
-    else
-      checks.push({ level: 'good', title: `Roof is ${roofAge} year${roofAge === 1 ? '' : 's'} old`, text: 'Under 15 years, so insurers can’t refuse it for age alone if an inspection shows 5+ years of life left.' })
     checks.push({
       level: 'info',
       title: 'Wind mitigation inspection',
-      text: 'About $100–$150. Hurricane straps, roof-to-wall connections and shutters or impact windows often take a large share off the windstorm part of the premium. Ask the seller for an existing report.'
+      text: 'About $100–$150. Hurricane straps, roof-to-wall connections and shutters or impact windows often take a large share off the windstorm part of the premium. Ask the seller for an existing report, and the roof’s age: insurers care about it most.'
     })
     checks.push(
       context.floodInsuranceYearly > 0
@@ -184,7 +172,7 @@ export function stateChecks(state: StateInfo, context: CheckContext): StateCheck
         : {
             level: 'warn',
             title: 'Flood isn’t covered',
-            text: 'Homeowners policies don’t cover flood. Look up the address on the FEMA flood map: in a high-risk zone (A or V) the lender requires flood insurance. Outside those zones it’s optional and usually much cheaper; add a quote under Taxes, insurance and upkeep.'
+            text: 'Homeowners policies don’t cover flood. Look up the address on the FEMA flood map: in a high-risk zone (A or V) the lender requires flood insurance. Outside those zones it’s optional and usually much cheaper; add a quote under More costs.'
           }
     )
     checks.push({
@@ -212,7 +200,7 @@ export function stateChecks(state: StateInfo, context: CheckContext): StateCheck
       title: 'Prop 13 resets on sale',
       text: 'The tax is about 1% of the price plus local bonds (usually 1.1–1.25% in all), not the seller’s bill. After that the taxable value can rise at most 2% a year.'
     })
-    checks.push({ level: 'info', title: 'Check for Mello-Roos', text: 'Newer developments often have Mello-Roos or other special assessments on the tax bill; add them under Taxes, insurance and upkeep.' })
+    checks.push({ level: 'info', title: 'Check for Mello-Roos', text: 'Newer developments often have Mello-Roos or other special assessments on the tax bill; add them under More costs.' })
     checks.push({
       level: 'info',
       title: 'Earthquake and wildfire',

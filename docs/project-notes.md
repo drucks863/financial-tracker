@@ -403,6 +403,16 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   taxes. A "<State> checks" panel lists what to look up: FL tax reset on sale, homestead, 4-point inspection
   (30+ years), roof age vs the 15-year rule, wind mitigation, flood zones, mortgage taxes, CDDs, a real quote;
   CA Prop 13, Mello-Roos, earthquake/wildfire; TX homestead; others use the address's own rate and insurance.
+  **Basic first** (Devin, 2026-12-21: "a basic what is an accurate, realistic mortgage per month", with advanced
+  options to add; remove roof age, PMI and upkeep from view): the page opens on Home and loan (state, price, down,
+  rate, term, closing costs, your share) and Taxes and insurance (tax rate, homestead when the state has one,
+  insurance, HOA), with results limited to the payment breakdown and a **Cash to close** table. Cash to close is
+  shown **in full**, with your share underneath (it used to show only the share, which Devin misread). "More
+  options" (per browser, `financial-tracker.mortgage-more`) adds upkeep, flood, CDD, state mortgage taxes, cost
+  rises, year built, extra principal, points, PMI (only under 20% down), renting, pay, plus the affordability,
+  state checks, charts and year-by-year panels. Hidden options still apply if changed (the button shows "N
+  changed"). PMI still applies automatically under 20% down. Roof age was removed. Insurance follows the state's
+  average for the price entered until a quote is typed.
 
 ## The Google Sheets are reference only
 
