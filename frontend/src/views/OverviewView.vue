@@ -15,8 +15,7 @@ import { isDark } from '../lib/theme-mode'
 import { useWidgetOrder } from '../lib/widget-order'
 import { useExport } from '../lib/use-export'
 import { useCloseOnScroll } from '../lib/close-on-scroll'
-import { planned } from '../store/plan'
-import { planItemSpend } from '../lib/plan-match'
+import { estimatedTotals, includedLinesFor } from '../store/estimates'
 import type { ChartBuilder } from '../lib/chart-types'
 import type { Entry } from '../types'
 
@@ -51,10 +50,30 @@ const year = computed(() => monthTotals(ui.year))
 const lastYear = computed(() => monthTotals(ui.year - 1))
 const sum = (rows: { income: number; expense: number }[]) => rows.reduce((a, r) => ({ income: a.income + r.income, expense: a.expense + r.expense }), { income: 0, expense: 0 })
 
+// Estimates counted in on Cash flow ("Not entered yet") for each month of the year. The figures
+// below include them, marked "est." with what's entered so far beside them; the averages and
+// last-year comparisons they're measured against stay recorded-only.
+const yearEstimates = computed(() => year.value.map((r) => estimatedTotals(r.ym)))
+const hasEstimates = (i: number) => yearEstimates.value[i].count > 0
+
 const current = computed(() => {
-  if (mode.value === 'month') return year.value[ui.month]
-  const t = sum(year.value)
-  return { ...t, net: t.income - t.expense, count: year.value.reduce((a, r) => a + r.count, 0), savingsRate: t.income ? (t.income - t.expense) / t.income : null }
+  const months = mode.value === 'month' ? [ui.month] : year.value.map((_, i) => i)
+  const recorded = sum(months.map((i) => year.value[i]))
+  const estimated = sum(months.map((i) => yearEstimates.value[i]))
+  const income = recorded.income + estimated.income
+  const expense = recorded.expense + estimated.expense
+  const recordedCount = months.reduce((a, i) => a + year.value[i].count, 0)
+  const estimateCount = months.reduce((a, i) => a + yearEstimates.value[i].count, 0)
+  return {
+    income,
+    expense,
+    net: income - expense,
+    count: recordedCount + estimateCount,
+    savingsRate: income ? (income - expense) / income : null,
+    /** counted-in estimates in the period, and the figures without them */
+    estimated: { ...estimated, count: estimateCount },
+    recorded: { ...recorded, net: recorded.income - recorded.expense }
+  }
 })
 
 // Month mode compares against this year's monthly average (zero months skipped, like the sheet).
@@ -103,6 +122,8 @@ interface Kpi {
   note: string
   hint?: string
   link?: string
+  /** set when the value includes estimates: what's been entered so far */
+  entered?: string
 }
 const kpis = computed<Kpi[]>(() => {
   const c = current.value
@@ -118,7 +139,8 @@ const kpis = computed<Kpi[]>(() => {
       tone: c.net >= 0 ? 'pos' : 'neg',
       badge: c.count && b ? { text: signedMoney(c.net - b.net), tone: c.net >= b.net ? 'good' : 'bad' } : null,
       note: c.count ? `savings rate ${pct(c.savingsRate)}` : 'no entries yet',
-      hint: b?.label
+      hint: b?.label,
+      entered: c.estimated.count ? `${signedMoney(c.recorded.net)} entered so far` : undefined
     },
     {
       id: 'income',
@@ -128,7 +150,8 @@ const kpis = computed<Kpi[]>(() => {
       value: money(c.income),
       badge: c.count ? change(c.income, b?.income) : null,
       note: b ? `${basis} ${money(b.income)}` : '',
-      hint: b?.label
+      hint: b?.label,
+      entered: c.estimated.income ? `${money(c.recorded.income)} entered so far` : undefined
     },
     {
       id: 'expense',
@@ -138,7 +161,8 @@ const kpis = computed<Kpi[]>(() => {
       value: money(c.expense),
       badge: c.count ? change(c.expense, b?.expense, false) : null,
       note: b ? `${basis} ${money(b.expense)}` : '',
-      hint: b?.label
+      hint: b?.label,
+      entered: c.estimated.expense ? `${money(c.recorded.expense)} entered so far` : undefined
     },
     {
       id: 'networth',
@@ -168,7 +192,11 @@ function openMonth(i: number): void {
 
 const flowChart = computed<ChartBuilder>(() => {
   const rows = year.value
+  const estimates = yearEstimates.value
   const sel = mode.value === 'month' ? ui.month : -1
+  // Months with estimates: the net line goes to the net with them (dashed into that month, hollow
+  // point), and each bar gets a light outlined block on top for the estimated part.
+  const estimatedMonth = rows.map((_, i) => estimates[i].count > 0)
   return (dark, c) => ({
     type: 'bar',
     data: {
@@ -177,29 +205,50 @@ const flowChart = computed<ChartBuilder>(() => {
         {
           type: 'line',
           label: 'Net',
-          data: rows.map((r) => (r.count ? r.net : null)),
+          data: rows.map((r, i) => (estimatedMonth[i] ? r.net + estimates[i].net : r.count ? r.net : null)),
           borderColor: c.ink,
           backgroundColor: c.ink,
+          pointBackgroundColor: rows.map((_, i) => (estimatedMonth[i] ? c.surface : c.ink)),
+          segment: { borderDash: (ctx: { p1DataIndex: number }) => (estimatedMonth[ctx.p1DataIndex] ? [4, 4] : undefined) },
           borderWidth: 2,
           pointRadius: 3,
           pointHoverRadius: 5,
           tension: 0.25,
+          stack: 'net',
           order: 0
         },
-        ...(['income', 'expense'] as const).map((k) => ({
-          label: k === 'income' ? 'Income' : 'Expenses',
-          data: rows.map((r) => r[k]),
-          // The selected month stays full strength; the rest step back a little.
-          backgroundColor: rows.map((_, i) => series(ROLE[k], dark) + (sel < 0 || i === sel ? '' : '99')),
-          borderRadius: 6,
-          borderSkipped: 'start' as const,
-          categoryPercentage: 0.7,
-          barPercentage: 0.9,
-          order: 1
-        }))
+        ...(['income', 'expense'] as const).flatMap((k) => [
+          {
+            label: k === 'income' ? 'Income' : 'Expenses',
+            data: rows.map((r) => r[k]),
+            // The selected month stays full strength; the rest step back a little.
+            backgroundColor: rows.map((_, i) => series(ROLE[k], dark) + (sel < 0 || i === sel ? '' : '99')),
+            borderRadius: rows.map((_, i) => (estimates[i][k] ? 0 : 6)),
+            borderSkipped: 'start' as const,
+            categoryPercentage: 0.7,
+            barPercentage: 0.9,
+            stack: k,
+            order: 1
+          },
+          {
+            label: k === 'income' ? 'Income estimate' : 'Expenses estimate',
+            data: estimates.map((e) => e[k]),
+            backgroundColor: series(ROLE[k], dark) + '33',
+            borderColor: series(ROLE[k], dark),
+            borderWidth: 1.5,
+            borderRadius: 6,
+            borderSkipped: 'start' as const,
+            categoryPercentage: 0.7,
+            barPercentage: 0.9,
+            stack: k,
+            order: 1
+          }
+        ])
       ]
     },
     options: {
+      scales: { y: { stacked: true } },
+      plugins: { tooltip: { filter: (item: { dataset: { label?: string }; parsed: { y: number } }) => !(item.dataset.label?.endsWith('estimate') && !item.parsed.y) } },
       onClick: (_, els) => {
         if (els.length) openMonth(els[0].index)
       }
@@ -265,16 +314,29 @@ const catAvg = computed(() => {
   for (const [k, arr] of Object.entries(totals)) out[k] = avgNonZero(arr)
   return out
 })
-const spend = computed(() =>
-  Object.entries(categoryTotals('expense', inPeriod))
-    .map(([name, v]) => ({ name, total: v.total, essential: !!findCategory('expense', name)?.essential }))
+// Counted-in estimates in the period, for the spending mix.
+const periodEstimates = computed(() => {
+  const months = mode.value === 'month' ? [ui.month] : year.value.map((_, i) => i)
+  return months.flatMap((i) => includedLinesFor(year.value[i].ym))
+})
+const spend = computed(() => {
+  const totals: Record<string, number> = {}
+  const estimated: Record<string, number> = {}
+  for (const [name, v] of Object.entries(categoryTotals('expense', inPeriod))) totals[name] = v.total
+  for (const line of periodEstimates.value) {
+    if (line.type !== 'expense') continue
+    totals[line.category] = (totals[line.category] || 0) + line.amount
+    estimated[line.category] = (estimated[line.category] || 0) + line.amount
+  }
+  return Object.entries(totals)
+    .map(([name, total]) => ({ name, total, estimate: estimated[name] || 0, essential: !!findCategory('expense', name)?.essential }))
     .filter((c) => c.total > 0)
     .sort((a, b) => b.total - a.total)
     .map((c) => {
       const avg = mode.value === 'month' ? catAvg.value[c.name] || 0 : 0
       return { ...c, avg, delta: avg ? c.total - avg : null }
     })
-)
+})
 const spendTotal = computed(() => spend.value.reduce((a, c) => a + c.total, 0))
 const MIX_TOP = 4
 // Biggest categories this period. One outside the colored top five shares the Other grey,
@@ -293,51 +355,6 @@ const mix = computed(() => {
 })
 const essentials = computed(() => spend.value.filter((c) => c.essential).reduce((a, c) => a + c.total, 0))
 
-/* ---------- plan check: this period against your profile ---------- */
-// Year mode scales the monthly plan by the months that have entries, so a partial year compares fairly.
-const planMonths = computed(() => (mode.value === 'month' ? 1 : year.value.filter((r) => r.count).length))
-// Rent and bills compares what was spent on the profile's Rent and bills items and loans
-// (matched by name) against your share, so editing that list moves both numbers.
-const housingItems = computed(() => [
-  ...planned.value.housing,
-  ...planned.value.loans.filter((l) => l.balance > 0).map((l) => ({ id: l.loan.id, name: l.loan.name }))
-])
-const housingSpend = computed(() => planItemSpend(state.entries.filter(inPeriod), housingItems.value))
-const planRows = computed(() => {
-  const n = planned.value.monthly
-  const k = planMonths.value
-  const c = current.value
-  const housing = housingSpend.value
-  const budget = Math.max(0, n.afterHousing) * k
-  return [
-    { id: 'income', label: 'Income', note: 'vs take-home pay', actual: c.income, plan: n.takeHome * k, upIsGood: true, detail: '' },
-    {
-      id: 'housing',
-      label: n.loanPayments ? 'Rent, bills and loans' : 'Rent and bills',
-      note: 'vs your share',
-      actual: housing.total,
-      plan: (n.housingMine + n.loanPayments) * k,
-      upIsGood: false,
-      detail: housing.counted.length ? `Counts ${housing.counted.join(', ')}` : 'No entries match your Rent and bills items by name'
-    },
-    {
-      id: 'other',
-      label: 'Everything else',
-      note: 'vs what’s left after housing',
-      actual: spendTotal.value - housing.total,
-      plan: budget,
-      upIsGood: false,
-      detail: ''
-    }
-  ]
-    .filter((r) => r.plan > 0)
-    .map((r) => {
-      const ratio = r.plan ? r.actual / r.plan : 0
-      const good = r.upIsGood ? r.actual >= r.plan : r.actual <= r.plan
-      return { ...r, ratio, good, diff: r.actual - r.plan }
-    })
-})
-const hasPlan = computed(() => planned.value.monthly.takeHome > 0 || planned.value.monthly.housingMine > 0)
 const showAllCats = ref(false)
 const mixMenu = ref<InstanceType<typeof Menu> | null>(null)
 const mixItems = [
@@ -354,8 +371,8 @@ const exportItems = [
   { label: 'Net worth (CSV)', icon: 'pi pi-file', command: () => doExport('nw') }
 ]
 
-const WIDGETS = ['chart', 'activity', 'mix', 'plan']
-const WIDGET_NAMES: Record<string, string> = { chart: 'chart', activity: 'Recent activity', mix: 'Spending mix', plan: 'Plan check' }
+const WIDGETS = ['chart', 'activity', 'mix']
+const WIDGET_NAMES: Record<string, string> = { chart: 'chart', activity: 'Recent activity', mix: 'Spending mix' }
 const layout = useWidgetOrder('financial-tracker.overview-order.v2', WIDGETS)
 const customOrder = computed(() => layout.order.value.join() !== WIDGETS.join())
 const widget = (id: string) => ({
@@ -408,12 +425,15 @@ const pageItems = computed(() => [
             :key="i"
             type="button"
             class="pm"
-            :class="{ empty: !r.count }"
+            :class="{ empty: !r.count && !hasEstimates(i) }"
             :aria-pressed="ui.month === i"
             @click="pickMonth(i)"
           >
             <span>{{ MONTHS[i] }}</span>
-            <small class="num" :class="r.count ? (r.net >= 0 ? 'pos' : 'neg') : 'muted'">{{ r.count ? signedMoney(r.net) : '—' }}</small>
+            <small v-if="hasEstimates(i)" class="num est-num" :class="r.net + yearEstimates[i].net >= 0 ? 'pos' : 'neg'" title="With estimates">
+              {{ signedMoney(r.net + yearEstimates[i].net) }} est.
+            </small>
+            <small v-else class="num" :class="r.count ? (r.net >= 0 ? 'pos' : 'neg') : 'muted'">{{ r.count ? signedMoney(r.net) : '—' }}</small>
           </button>
         </div>
       </div>
@@ -435,6 +455,7 @@ const pageItems = computed(() => [
           <span class="kpi-icon" :style="{ '--kpi': k.color }" aria-hidden="true"><i :class="k.icon"></i></span>
         </div>
         <span class="kpi-value num" :class="k.tone">{{ k.value }}</span>
+        <span v-if="k.entered" class="kpi-est"><span class="est-tag">Estimate</span>{{ k.entered }}</span>
         <div class="kpi-foot">
           <span class="kpi-note muted">{{ k.note }}</span>
           <span v-if="k.badge" class="badge num" :class="k.badge.tone" :title="k.hint">{{ k.badge.text }}</span>
@@ -465,6 +486,7 @@ const pageItems = computed(() => [
             <span><i class="swatch" style="background: var(--series-income)"></i>Income</span>
             <span><i class="swatch" style="background: var(--series-expense)"></i>Expenses</span>
             <span><i class="swatch line" style="background: var(--ink)"></i>Net</span>
+            <span v-if="current.estimated.count || yearEstimates.some((e) => e.count)"><i class="swatch est"></i>Estimate</span>
           </div>
           <div v-else class="legend">
             <span v-for="l in spendLegend" :key="l.name"><i class="swatch" :style="{ background: l.color }"></i>{{ l.name }}</span>
@@ -553,6 +575,7 @@ const pageItems = computed(() => [
             <span class="mix-num num">{{ money(spendTotal) }}</span>
             <span v-if="kpis[2].badge" class="badge num" :class="kpis[2].badge.tone" :title="kpis[2].hint">{{ kpis[2].badge.text }}</span>
           </div>
+          <span v-if="current.estimated.expense" class="kpi-est mix-est"><span class="est-tag">Estimate</span>{{ money(current.recorded.expense) }} entered so far</span>
           <div class="mix-bar" role="img" :aria-label="mix.map((s) => `${s.name} ${pct(s.total / spendTotal)}`).join(', ')">
             <span v-for="s in mix" :key="s.name" :style="{ flexGrow: s.total, background: s.color }"></span>
           </div>
@@ -586,7 +609,7 @@ const pageItems = computed(() => [
           <ul v-if="showAllCats" class="cat-list">
             <li v-for="c in spend" :key="c.name">
               <CategoryIcon :name="c.name" size="sm" />
-              <span class="cat-name">{{ c.name }}</span>
+              <span class="cat-name">{{ c.name }} <span v-if="c.estimate" class="est-tag" :title="`Includes ${money(c.estimate)} estimated`">Estimate</span></span>
               <span class="num">{{ money(c.total) }}</span>
               <span v-if="c.delta !== null" class="delta num" :title="`Monthly average ${money(c.avg)}`">
                 <i class="pi" :class="c.delta >= 0 ? 'pi-arrow-up' : 'pi-arrow-down'" aria-hidden="true"></i>
@@ -599,43 +622,6 @@ const pageItems = computed(() => [
         <p v-else class="empty">Nothing spent in {{ periodLabel }}.</p>
       </section>
 
-      <!-- Plan check -->
-      <section class="panel plan span-2" aria-labelledby="plan-title" v-bind="widget('plan')">
-        <button
-          type="button"
-          class="grip"
-          :aria-label="`Move ${WIDGET_NAMES.plan}. Drag, or use the arrow keys`"
-          title="Drag to move"
-          @pointerdown="layout.onHandleDown('plan', $event)"
-          @keydown="layout.onHandleKey('plan', $event)"
-        >
-          <span aria-hidden="true"></span>
-        </button>
-        <div class="panel-head">
-          <div>
-            <h2 id="plan-title">Plan check</h2>
-            <p class="muted small">{{ periodLabel }} against your profile{{ mode === 'year' ? ` (${planMonths} months)` : '' }}</p>
-          </div>
-          <Button label="Edit" text size="small" @click="emit('navigate', 'plan')" />
-        </div>
-        <ul v-if="hasPlan && current.count" class="plan-list">
-          <li v-for="r in planRows" :key="r.id">
-            <div class="plan-top">
-              <span>{{ r.label }} <small class="muted">{{ r.note }}</small></span>
-              <span class="num plan-amounts"><strong>{{ money(r.actual) }}</strong> <span class="muted">/ {{ money(r.plan) }}</span></span>
-            </div>
-            <div class="meter" role="img" :aria-label="`${pct(r.ratio)} of plan`">
-              <span :class="r.good ? 'good' : 'bad'" :style="{ width: `${Math.min(100, r.ratio * 100)}%` }"></span>
-            </div>
-            <small class="num" :class="r.good ? 'pos' : 'neg'">
-              {{ r.diff >= 0 ? `${money(r.diff)} over` : `${money(-r.diff)} under` }}
-            </small>
-            <small v-if="r.detail" class="plan-detail muted">{{ r.detail }}</small>
-          </li>
-        </ul>
-        <p v-else-if="!hasPlan" class="empty">Fill in your financial profile to compare each month to your plan.</p>
-        <p v-else class="empty">Nothing recorded for {{ periodLabel }}.</p>
-      </section>
     </div>
   </div>
 </template>
@@ -1021,71 +1007,40 @@ const pageItems = computed(() => [
   }
 }
 
-/* ---------- plan check ---------- */
-.plan-list {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 14px;
+/* ---------- estimates (counted in on Cash flow) ---------- */
+/* Dashed, like Cash flow's estimates and the simulator inputs: never mistaken for a recorded number. */
+.est-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px dashed var(--muted);
+  border-radius: 5px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+  white-space: nowrap;
+  vertical-align: middle;
 }
-.plan-top {
+.kpi-est {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 2px 8px;
-  font-size: 0.875rem;
-  margin-bottom: 6px;
-}
-.plan-top small {
+  align-items: center;
+  gap: 6px;
   font-size: 0.75rem;
+  color: var(--muted);
 }
-/* Amounts never break mid-number; on a narrow screen they drop to their own line. */
-.plan-amounts {
-  margin-left: auto;
-  white-space: nowrap;
+.mix-est {
+  margin: -6px 0 12px;
 }
-/* Full width on desktop: the three checks sit side by side, each with its label above
-   the amounts so the meters line up. */
-@media (min-width: 960px) {
-  .plan-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 28px;
-  }
-  .plan-top {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .plan-amounts {
-    margin-left: 0;
-  }
+.est-num {
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
 }
-.meter {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--panel-2);
-  overflow: hidden;
-  margin-bottom: 4px;
-}
-.meter span {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-}
-.meter .good {
-  background: var(--good);
-}
-.meter .bad {
-  background: var(--bad);
-}
-.plan-list small.num {
-  font-size: 0.75rem;
-}
-.plan-detail {
-  display: block;
-  margin-top: 2px;
-  font-size: 0.75rem;
+.swatch.est {
+  background: transparent;
+  border: 1.5px solid var(--muted);
 }
 
 /* ---------- spending mix ---------- */
