@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
-import ToggleButton from 'primevue/togglebutton'
 import Popover from 'primevue/popover'
 import Menu from 'primevue/menu'
 import BaseChart from '../components/BaseChart.vue'
 import { ui, openEntry, categoryColor, categoryRank } from '../store/ui'
 import CategoryIcon from '../components/CategoryIcon.vue'
 import { state, monthTotals, avgNonZero, categoryTotals, netWorthSeries, yearsAvailable, findCategory } from '../store/finance'
-import { money, money2, moneyCompact, signedMoney, pct, MONTHS, MONTHS_LONG, shortDate, dayLabel as day, localIso, localYm } from '../lib/format'
+import { money, money2, moneyCompact, signedMoney, pct, MONTHS, MONTHS_LONG, shortDate, dayLabel as day } from '../lib/format'
 import { series, otherColor, ROLE, CATEGORY_COLOR_COUNT } from '../lib/chart-colors'
 import { isDark } from '../lib/theme-mode'
 import { useWidgetOrder } from '../lib/widget-order'
@@ -18,9 +17,8 @@ import { useExport } from '../lib/use-export'
 import { useCloseOnScroll } from '../lib/close-on-scroll'
 import { planned } from '../store/plan'
 import { planItemSpend } from '../lib/plan-match'
-import { isWageCategory, monthEstimates, shiftYm, type EstimateLine } from '../lib/estimates'
 import type { ChartBuilder } from '../lib/chart-types'
-import type { Entry, EntryType } from '../types'
+import type { Entry } from '../types'
 
 const emit = defineEmits<{ navigate: [view: string] }>()
 
@@ -48,67 +46,13 @@ function pickMonth(i: number): void {
 const prefix = computed(() => (mode.value === 'month' ? `${ui.year}-${String(ui.month + 1).padStart(2, '0')}` : String(ui.year)))
 const inPeriod = (e: Entry) => e.date.startsWith(prefix.value)
 
-/* ---------- estimates: typical pay, rent and utilities not entered yet ---------- */
-// An option, off until turned on (kept per browser). Only the current month, the one before it
-// (often still being filled in) and later months get estimates; older months are what they are.
-// Estimates are never saved; each one disappears once its real entries are in.
-const ESTIMATES_KEY = 'financial-tracker.overview-estimates'
-const readEstimatesSetting = (): boolean => {
-  try {
-    return localStorage.getItem(ESTIMATES_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-const estimatesOn = ref(readEstimatesSetting())
-watch(estimatesOn, (on) => {
-  try {
-    localStorage.setItem(ESTIMATES_KEY, on ? '1' : '0')
-  } catch {
-    /* storage blocked: the setting just won't stick */
-  }
-})
-const canEstimate = computed(() => mode.value === 'month' && prefix.value >= shiftYm(localYm(), -1))
-const estimateLines = computed<EstimateLine[]>(() => {
-  if (!estimatesOn.value || !canEstimate.value) return []
-  const wageCategories = state.categories.filter((c) => c.type === 'income' && isWageCategory(c.name)).map((c) => c.name)
-  // Essentials are rent and utilities (the sheet's definition).
-  const billCategories = state.categories.filter((c) => c.type === 'expense' && c.essential).map((c) => c.name)
-  return monthEstimates(state.entries, prefix.value, wageCategories, billCategories)
-})
-const estimated = computed(() => {
-  const total = (type: EntryType) => estimateLines.value.filter((l) => l.type === type).reduce((a, l) => a + l.amount, 0)
-  const byCategory: Record<string, number> = {}
-  for (const l of estimateLines.value) if (l.type === 'expense') byCategory[l.category] = (byCategory[l.category] || 0) + l.amount
-  return { income: total('income'), expense: total('expense'), byCategory }
-})
-const estimateNote = (amount: number) => `includes ${money(amount)} estimated`
-function estimateDetail(l: EstimateLine): string {
-  const left = l.usualCount > 1 ? `${l.usualCount - l.enteredCount} of ${l.usualCount} · ` : ''
-  return `${left}${l.category} · typical of last ${l.monthsSeen} months`
-}
-// Opens Add entry with the estimate filled in, to be corrected to the real amount.
-function enterActual(l: EstimateLine): void {
-  const today = new Date()
-  const date = localIso(today).startsWith(prefix.value) ? localIso(today) : `${prefix.value}-01`
-  // An empty id makes the dialog add a new entry rather than edit one.
-  openEntry({ id: '', date, type: l.type, category: l.category, subcategory: l.subcategory, description: l.description, amount: l.perEntry })
-}
-
 /* ---------- KPIs ---------- */
 const year = computed(() => monthTotals(ui.year))
 const lastYear = computed(() => monthTotals(ui.year - 1))
 const sum = (rows: { income: number; expense: number }[]) => rows.reduce((a, r) => ({ income: a.income + r.income, expense: a.expense + r.expense }), { income: 0, expense: 0 })
 
 const current = computed(() => {
-  if (mode.value === 'month') {
-    const recorded = year.value[ui.month]
-    if (!estimateLines.value.length) return recorded
-    const income = recorded.income + estimated.value.income
-    const expense = recorded.expense + estimated.value.expense
-    const net = income - expense
-    return { ...recorded, income, expense, net, count: recorded.count + estimateLines.value.length, savingsRate: income ? net / income : null }
-  }
+  if (mode.value === 'month') return year.value[ui.month]
   const t = sum(year.value)
   return { ...t, net: t.income - t.expense, count: year.value.reduce((a, r) => a + r.count, 0), savingsRate: t.income ? (t.income - t.expense) / t.income : null }
 })
@@ -159,8 +103,6 @@ interface Kpi {
   note: string
   hint?: string
   link?: string
-  /** set when the value includes estimates: what's estimated, e.g. "includes $4,000 estimated" */
-  estimate?: string
 }
 const kpis = computed<Kpi[]>(() => {
   const c = current.value
@@ -176,8 +118,7 @@ const kpis = computed<Kpi[]>(() => {
       tone: c.net >= 0 ? 'pos' : 'neg',
       badge: c.count && b ? { text: signedMoney(c.net - b.net), tone: c.net >= b.net ? 'good' : 'bad' } : null,
       note: c.count ? `savings rate ${pct(c.savingsRate)}` : 'no entries yet',
-      hint: b?.label,
-      estimate: estimateLines.value.length ? 'includes estimates' : undefined
+      hint: b?.label
     },
     {
       id: 'income',
@@ -187,8 +128,7 @@ const kpis = computed<Kpi[]>(() => {
       value: money(c.income),
       badge: c.count ? change(c.income, b?.income) : null,
       note: b ? `${basis} ${money(b.income)}` : '',
-      hint: b?.label,
-      estimate: estimated.value.income ? estimateNote(estimated.value.income) : undefined
+      hint: b?.label
     },
     {
       id: 'expense',
@@ -198,8 +138,7 @@ const kpis = computed<Kpi[]>(() => {
       value: money(c.expense),
       badge: c.count ? change(c.expense, b?.expense, false) : null,
       note: b ? `${basis} ${money(b.expense)}` : '',
-      hint: b?.label,
-      estimate: estimated.value.expense ? estimateNote(estimated.value.expense) : undefined
+      hint: b?.label
     },
     {
       id: 'networth',
@@ -326,19 +265,16 @@ const catAvg = computed(() => {
   for (const [k, arr] of Object.entries(totals)) out[k] = avgNonZero(arr)
   return out
 })
-const spend = computed(() => {
-  const totals: Record<string, number> = {}
-  for (const [name, v] of Object.entries(categoryTotals('expense', inPeriod))) totals[name] = v.total
-  for (const [name, amount] of Object.entries(estimated.value.byCategory)) totals[name] = (totals[name] || 0) + amount
-  return Object.entries(totals)
-    .map(([name, total]) => ({ name, total, estimate: estimated.value.byCategory[name] || 0, essential: !!findCategory('expense', name)?.essential }))
+const spend = computed(() =>
+  Object.entries(categoryTotals('expense', inPeriod))
+    .map(([name, v]) => ({ name, total: v.total, essential: !!findCategory('expense', name)?.essential }))
     .filter((c) => c.total > 0)
     .sort((a, b) => b.total - a.total)
     .map((c) => {
       const avg = mode.value === 'month' ? catAvg.value[c.name] || 0 : 0
       return { ...c, avg, delta: avg ? c.total - avg : null }
     })
-})
+)
 const spendTotal = computed(() => spend.value.reduce((a, c) => a + c.total, 0))
 const MIX_TOP = 4
 // Biggest categories this period. One outside the colored top five shares the Other grey,
@@ -366,7 +302,7 @@ const housingItems = computed(() => [
   ...planned.value.housing,
   ...planned.value.loans.filter((l) => l.balance > 0).map((l) => ({ id: l.loan.id, name: l.loan.name }))
 ])
-const housingSpend = computed(() => planItemSpend([...state.entries.filter(inPeriod), ...estimateLines.value], housingItems.value))
+const housingSpend = computed(() => planItemSpend(state.entries.filter(inPeriod), housingItems.value))
 const planRows = computed(() => {
   const n = planned.value.monthly
   const k = planMonths.value
@@ -447,18 +383,6 @@ const pageItems = computed(() => [
           <span>{{ periodLabel }}</span>
           <i class="pi pi-chevron-down caret" aria-hidden="true"></i>
         </button>
-        <ToggleButton
-          v-if="mode === 'month'"
-          v-model="estimatesOn"
-          on-label="Estimates on"
-          off-label="Estimates"
-          on-icon="pi pi-check"
-          off-icon="pi pi-calculator"
-          size="small"
-          class="estimates-toggle"
-          :disabled="!canEstimate"
-          :title="canEstimate ? 'Fill in typical pay, rent and utilities that aren’t entered yet' : 'Estimates fill in this month and last month only'"
-        />
       </div>
       <div class="toolbar-end">
         <Button
@@ -511,7 +435,6 @@ const pageItems = computed(() => [
           <span class="kpi-icon" :style="{ '--kpi': k.color }" aria-hidden="true"><i :class="k.icon"></i></span>
         </div>
         <span class="kpi-value num" :class="k.tone">{{ k.value }}</span>
-        <span v-if="k.estimate" class="kpi-est"><span class="est-tag">Estimate</span>{{ k.estimate }}</span>
         <div class="kpi-foot">
           <span class="kpi-note muted">{{ k.note }}</span>
           <span v-if="k.badge" class="badge num" :class="k.badge.tone" :title="k.hint">{{ k.badge.text }}</span>
@@ -570,20 +493,6 @@ const pageItems = computed(() => [
             <Button label="All entries" text size="small" @click="emit('navigate', 'cashflow')" />
           </div>
         </div>
-        <ul v-if="estimateLines.length" class="est-list" aria-label="Estimated, not entered yet">
-          <li v-for="l in estimateLines" :key="l.key">
-            <button type="button" class="est-row" :title="`Add the real ${l.description}`" @click="enterActual(l)">
-              <CategoryIcon :name="l.category" :type="l.type" size="sm" />
-              <span class="desc">
-                <span>{{ l.description }}</span>
-                <small class="muted">{{ estimateDetail(l) }}</small>
-              </span>
-              <span class="est-tag">Estimate</span>
-              <span class="num nowrap" :class="{ pos: l.type === 'income' }">{{ l.type === 'income' ? '+' : '' }}{{ money2(l.amount) }}</span>
-            </button>
-          </li>
-        </ul>
-        <p v-if="estimateLines.length" class="est-hint muted small">Tap an estimate to enter the real amount.</p>
         <table v-if="periodEntries.length" class="table">
           <thead>
             <tr>
@@ -607,7 +516,7 @@ const pageItems = computed(() => [
             </tr>
           </tbody>
         </table>
-        <p v-else-if="!estimateLines.length" class="empty">Nothing recorded for {{ periodLabel }}.</p>
+        <p v-else class="empty">Nothing recorded for {{ periodLabel }}.</p>
         <Button
           v-if="periodEntries.length > ACTIVITY_ROWS"
           class="view-all"
@@ -644,7 +553,6 @@ const pageItems = computed(() => [
             <span class="mix-num num">{{ money(spendTotal) }}</span>
             <span v-if="kpis[2].badge" class="badge num" :class="kpis[2].badge.tone" :title="kpis[2].hint">{{ kpis[2].badge.text }}</span>
           </div>
-          <span v-if="estimated.expense" class="kpi-est"><span class="est-tag">Estimate</span>{{ estimateNote(estimated.expense) }}</span>
           <div class="mix-bar" role="img" :aria-label="mix.map((s) => `${s.name} ${pct(s.total / spendTotal)}`).join(', ')">
             <span v-for="s in mix" :key="s.name" :style="{ flexGrow: s.total, background: s.color }"></span>
           </div>
@@ -678,7 +586,7 @@ const pageItems = computed(() => [
           <ul v-if="showAllCats" class="cat-list">
             <li v-for="c in spend" :key="c.name">
               <CategoryIcon :name="c.name" size="sm" />
-              <span class="cat-name">{{ c.name }} <span v-if="c.estimate" class="est-tag" :title="estimateNote(c.estimate)">Estimate</span></span>
+              <span class="cat-name">{{ c.name }}</span>
               <span class="num">{{ money(c.total) }}</span>
               <span v-if="c.delta !== null" class="delta num" :title="`Monthly average ${money(c.avg)}`">
                 <i class="pi" :class="c.delta >= 0 ? 'pi-arrow-up' : 'pi-arrow-down'" aria-hidden="true"></i>
@@ -706,10 +614,7 @@ const pageItems = computed(() => [
         <div class="panel-head">
           <div>
             <h2 id="plan-title">Plan check</h2>
-            <p class="muted small">
-              {{ periodLabel }} against your profile{{ mode === 'year' ? ` (${planMonths} months)` : '' }}
-              <template v-if="estimateLines.length"> · <span class="est-tag">Estimate</span> includes typical pay and bills not entered yet</template>
-            </p>
+            <p class="muted small">{{ periodLabel }} against your profile{{ mode === 'year' ? ` (${planMonths} months)` : '' }}</p>
           </div>
           <Button label="Edit" text size="small" @click="emit('navigate', 'plan')" />
         </div>
@@ -841,77 +746,6 @@ const pageItems = computed(() => [
 }
 .pm.empty span {
   color: var(--muted);
-}
-
-/* ---------- estimates ---------- */
-/* Dashed, like the simulator inputs: a scratch number, never mistaken for a saved one. */
-.est-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border: 1px dashed var(--muted);
-  border-radius: 5px;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--ink-2);
-  white-space: nowrap;
-  vertical-align: middle;
-}
-.kpi-est {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  color: var(--muted);
-}
-.est-list {
-  list-style: none;
-  margin: 0 0 4px;
-  padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-}
-.est-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent);
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-  text-align: left;
-  cursor: pointer;
-}
-.est-row:hover,
-.est-row:focus-visible {
-  background: var(--panel-2);
-  outline: none;
-}
-.est-row .desc {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  max-width: none;
-}
-.est-row > .est-tag,
-.est-row > .num {
-  flex: none;
-}
-.est-hint {
-  margin: 0 0 8px;
-}
-@media (max-width: 719px) {
-  .estimates-toggle {
-    flex: none;
-  }
 }
 
 /* ---------- KPI cards ---------- */
