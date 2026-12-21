@@ -390,6 +390,17 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   invests the cash to close; buying = value after selling costs − balance; break-even year). Year-by-year table.
   Defaults are US figures (NAR median $410k, Freddie Mac ~7.2% Dec 2026, 1% tax, ~$2,400 insurance, 0.7% PMI,
   3% closing, 1% upkeep). No mortgage interest deduction, FHA insurance or capital gains tax.
+  **State checks** (Devin, 2026-12-21: "state specific checks too, like florida specific insurance rates"): a State
+  picker (kept per browser in `financial-tracker.mortgage-state`, outside the scenario so untouched fields follow it)
+  sets the starting property tax rate (Tax Foundation effective rates via Rocket Mortgage, 2024 data; new-buyer
+  rates for FL 1.6% and CA 1.15% where caps make the all-owner average misleading), insurance (NerdWallet May 2026
+  state averages for $400k dwelling, scaled to the price) and, in `lib/states.ts`, Florida's homestead exemption
+  ($25k all taxes + $25k non-school, counted as $41,250 assuming school is 35% of millage), Save Our Homes 3% tax
+  cap and mortgage taxes at closing (doc stamps 0.35% + intangible 0.2% of the loan). New inputs: year built,
+  roof year, homestead exemption, property tax rise, special assessments (CDD), flood insurance, state mortgage
+  taxes. A "<State> checks" panel lists what to look up: FL tax reset on sale, homestead, 4-point inspection
+  (30+ years), roof age vs the 15-year rule, wind mitigation, flood zones, mortgage taxes, CDDs, a real quote;
+  CA Prop 13, Mello-Roos, earthquake/wildfire; TX homestead; others use the address's own rate and insurance.
 
 ## The Google Sheets are reference only
 

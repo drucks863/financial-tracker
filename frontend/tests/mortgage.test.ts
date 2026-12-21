@@ -131,3 +131,27 @@ test('rent vs buy: with no growth, no return and zero costs, buying equals renti
   close(years[4].buying, 50_000 + payment * 60, 0.5)
   close(years[4].renting, 50_000, 0.5)
 })
+
+test('exemption, tax cap, assessments, flood insurance and mortgage taxes', () => {
+  const inputs: MortgageInputs = {
+    ...BASE,
+    propertyTaxRate: 0.02,
+    taxExemption: 50_000,
+    taxGrowth: 0.03,
+    costGrowth: 0.08,
+    assessmentsYearly: 1_200,
+    floodInsuranceYearly: 600,
+    mortgageTaxRate: 0.0055
+  }
+  const rows = schedule(inputs)
+  // tax on 200k of taxable value at 2%, growing 3% (not the 8% insurance grows by)
+  close(rows[0].tax, 4_000 / 12)
+  close(rows[12].tax, (4_000 * 1.03) / 12)
+  close(rows[12].insurance, (2_400 * 1.08) / 12)
+  close(rows[0].assessments, 100)
+  close(rows[40].assessments, 100)
+  close(cashToClose(inputs).mortgageTax, 1_100)
+  close(cashToClose(inputs).total, 50_000 + 7_500 + 1_100)
+  const summary = summarize(inputs)
+  close(summary.firstMonth.total, monthlyPayment(200_000, 0.06, 30) + 4_000 / 12 + 100 + 200)
+})

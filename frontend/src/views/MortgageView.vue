@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, type WritableComputedRef } from 'vue'
+import { computed, ref, watch, type WritableComputedRef } from 'vue'
 import InputNumber from 'primevue/inputnumber'
+import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import SimulatorShell from '../components/SimulatorShell.vue'
 import SimField from '../components/SimField.vue'
@@ -8,6 +9,7 @@ import BaseChart from '../components/BaseChart.vue'
 import { useScenario } from '../lib/scenario'
 import { summarize, rentVsBuy, PMI_ENDS_AT, type MortgageInputs } from '../lib/mortgage'
 import { realFigures } from '../store/real-figures'
+import { STATES, US_AVERAGE, INSURANCE_BASIS, stateByCode, stateDefaults, stateChecks } from '../lib/states'
 import { localYm, money, moneyCompact, pct, shortDate, ymLabel } from '../lib/format'
 import { series, ROLE, brand, otherColor } from '../lib/chart-colors'
 import type { ChartBuilder } from '../lib/chart-types'
@@ -36,15 +38,42 @@ const DEFAULTS = {
   sellingCosts: 0.06
 }
 
+// Where the home is: sets the tax, insurance and closing-tax starting numbers and the checks.
+// Kept in this browser like the rest of the page, but outside the scenario, so "Reset to my numbers"
+// keeps the state and untouched fields follow it.
+const STATE_KEY = 'financial-tracker.mortgage-state'
+const readState = () => {
+  try {
+    return localStorage.getItem(STATE_KEY) || US_AVERAGE.code
+  } catch {
+    return US_AVERAGE.code
+  }
+}
+const stateCode = ref(readState())
+const STATE_OPTIONS = [US_AVERAGE, ...STATES].map((state) => ({ label: state.name, value: state.code }))
+const homeState = computed(() => stateByCode(stateCode.value))
+watch(stateCode, (code) => {
+  try {
+    localStorage.setItem(STATE_KEY, code)
+  } catch {
+    /* storage blocked */
+  }
+})
+const thisYear = new Date().getFullYear()
+
 // The starting point: your real numbers where the app has them (copied as plain numbers).
 function fromReal() {
   const real = realFigures.value
+  const local = stateDefaults(homeState.value, DEFAULTS.price)
   // your share of the home: your share of today's rent when it's split, otherwise all of it
   const share = real.rentTotalMonthly > 0 ? real.rentMonthly / real.rentTotalMonthly : 1
   return {
     price: DEFAULTS.price,
     downPayment: DEFAULTS.downPayment,
     closingCosts: DEFAULTS.closingCosts,
+    mortgageTaxRate: local.mortgageTaxRate,
+    yearBuilt: 0,
+    roofYear: 0,
     yourShare: Math.round(share * 100) / 100,
     rate: DEFAULTS.rate,
     termYears: DEFAULTS.termYears,
@@ -52,8 +81,12 @@ function fromReal() {
     pmiRate: DEFAULTS.pmiRate,
     extraMonthly: DEFAULTS.extraMonthly,
     extraYearly: DEFAULTS.extraYearly,
-    propertyTaxRate: DEFAULTS.propertyTaxRate,
-    insuranceYearly: DEFAULTS.insuranceYearly,
+    propertyTaxRate: homeState.value.code === US_AVERAGE.code ? DEFAULTS.propertyTaxRate : local.propertyTaxRate,
+    taxExemption: local.taxExemption,
+    taxGrowth: Math.min(local.taxCap ?? DEFAULTS.costGrowth, DEFAULTS.costGrowth),
+    assessmentsYearly: 0,
+    insuranceYearly: homeState.value.code === US_AVERAGE.code ? DEFAULTS.insuranceYearly : local.insuranceYearly,
+    floodInsuranceYearly: 0,
     hoaMonthly: DEFAULTS.hoaMonthly,
     maintenanceRate: DEFAULTS.maintenanceRate,
     costGrowth: DEFAULTS.costGrowth,
@@ -79,8 +112,13 @@ const toEngine = (v: Inputs): MortgageInputs => ({
   termYears: Math.max(1, Math.round(v.termYears)),
   points: v.points,
   closingCosts: v.closingCosts,
+  mortgageTaxRate: v.mortgageTaxRate,
   propertyTaxRate: v.propertyTaxRate,
+  taxExemption: v.taxExemption,
+  taxGrowth: v.taxGrowth,
+  assessmentsYearly: v.assessmentsYearly,
   insuranceYearly: v.insuranceYearly,
+  floodInsuranceYearly: v.floodInsuranceYearly,
   pmiRate: v.pmiRate,
   hoaMonthly: v.hoaMonthly,
   maintenanceRate: v.maintenanceRate,
@@ -131,7 +169,13 @@ const PARTS = computed(() => {
   const parts = [
     { key: 'pi', label: 'Principal and interest', amount: first.value.principalAndInterest, color: 'var(--nw-investments)' },
     { key: 'tax', label: 'Property tax', amount: first.value.tax, color: 'var(--series-expense)' },
-    { key: 'insurance', label: 'Homeowners insurance', amount: first.value.insurance, color: 'var(--c-insurance)' },
+    { key: 'assessments', label: 'Special assessments (CDD)', amount: first.value.assessments, color: 'var(--c-assessments)' },
+    {
+      key: 'insurance',
+      label: values.value.floodInsuranceYearly > 0 ? 'Homeowners and flood insurance' : 'Homeowners insurance',
+      amount: first.value.insurance,
+      color: 'var(--c-insurance)'
+    },
     { key: 'pmi', label: 'PMI', amount: first.value.pmi, color: 'var(--nw-debt)' },
     { key: 'hoa', label: 'HOA dues', amount: first.value.hoa, color: 'var(--c-hoa)' }
   ]
@@ -151,9 +195,28 @@ const cashLeft = computed(() => (cash.value === null ? null : cash.value - mine(
 const rentNow = computed(() => values.value.rentMonthly)
 const versusRent = computed(() => mine(first.value.total) - mine(rentNow.value))
 
+/* ---- state checks ---- */
+
+const checks = computed(() =>
+  stateChecks(homeState.value, {
+    price: values.value.price,
+    loan: result.value.loan,
+    yearBuilt: values.value.yearBuilt,
+    roofYear: values.value.roofYear,
+    insuranceYearly: values.value.insuranceYearly,
+    floodInsuranceYearly: values.value.floodInsuranceYearly,
+    assessmentsYearly: values.value.assessmentsYearly,
+    taxExemption: values.value.taxExemption,
+    propertyTaxRate: values.value.propertyTaxRate,
+    mortgageTaxRate: values.value.mortgageTaxRate,
+    thisYear
+  })
+)
+const CHECK_ICON = { warn: 'pi pi-exclamation-triangle', info: 'pi pi-info-circle', good: 'pi pi-check-circle' } as const
+
 /* ---- inputs ---- */
 
-type Kind = 'money' | 'percent' | 'years'
+type Kind = 'money' | 'percent' | 'years' | 'year'
 interface FieldSpec {
   key: Key
   label: string
@@ -179,7 +242,18 @@ const GROUPS: { title: string; fields: FieldSpec[] }[] = [
         max: 100,
         hint: () => `${money(result.value.cashToClose.down)}. Under 20% adds PMI until you owe 78% of the price.`
       },
-      { key: 'closingCosts', label: 'Closing costs', kind: 'percent', max: 10, hint: () => `${money(result.value.cashToClose.closing)}. Lender fees, title, appraisal, prepaid escrow: usually 2–5% of the price.` },
+      { key: 'closingCosts', label: 'Closing costs', kind: 'percent', max: 10, hint: () => `${money(result.value.cashToClose.closing)}. Lender fees, title, appraisal, prepaid escrow: usually 2–5% of the price.${values.value.mortgageTaxRate ? ' State mortgage taxes are separate, below.' : ''}` },
+      {
+        key: 'mortgageTaxRate',
+        label: 'State mortgage taxes',
+        kind: 'percent',
+        max: 3,
+        step: 3,
+        source: () => (homeState.value.mortgageTaxRate ? homeState.value.name : undefined),
+        hint: () => `${money(result.value.cashToClose.mortgageTax)}, a share of the loan paid at closing. Florida: doc stamps 0.35% + intangible tax 0.2%. Most states charge none or a small recording fee.`
+      },
+      { key: 'yearBuilt', label: 'Year built', kind: 'year', min: 0, max: thisYear + 2, hint: () => 'For the insurance checks. Leave empty if you don’t know yet.' },
+      { key: 'roofYear', label: 'Roof replaced', kind: 'year', min: 0, max: thisYear + 2, hint: () => 'Year of the last roof permit. Insurers care about it most.' },
       {
         key: 'yourShare',
         label: 'Your share',
@@ -216,16 +290,42 @@ const GROUPS: { title: string; fields: FieldSpec[] }[] = [
     fields: [
       {
         key: 'propertyTaxRate',
-        label: 'Property tax, yearly',
+        label: 'Property tax rate, yearly',
         kind: 'percent',
         max: 5,
-        step: 2,
-        hint: () => `${money(values.value.price * values.value.propertyTaxRate)} a year. Use your county’s rate (millage) on the price; homestead exemptions lower it.`
+        step: 3,
+        source: () => (homeState.value.code === US_AVERAGE.code ? undefined : homeState.value.buyerTaxRate ? `typical ${homeState.value.name} buyer` : `${homeState.value.name} average`),
+        hint: () =>
+          `${money(result.value.firstMonth.tax * 12)} a year. On the price${values.value.taxExemption ? ' less the exemption' : ''}. Use the total rate (millage ÷ 10) for the address.`
       },
-      { key: 'insuranceYearly', label: 'Homeowners insurance, yearly', kind: 'money', hint: () => 'Get a quote: it varies a lot by state, age of the roof and flood zone. Florida and coastal homes cost far more.' },
+      {
+        key: 'taxExemption',
+        label: 'Homestead exemption',
+        kind: 'money',
+        source: () => (homeState.value.homesteadExemption ? `${homeState.value.name} homestead` : undefined),
+        hint: () => 'Value taken off the price before tax, for a home you live in. 0 for a rental or second home.'
+      },
+      {
+        key: 'taxGrowth',
+        label: 'Property tax rise, yearly',
+        kind: 'percent',
+        max: 15,
+        source: () => (homeState.value.taxCap ? `${homeState.value.name} cap ${pct(homeState.value.taxCap)}` : undefined),
+        hint: () => (homeState.value.taxCap ? 'A homestead’s taxable value can only rise so much a year; millage changes can still move the bill.' : 'How fast the tax bill grows.')
+      },
+      { key: 'assessmentsYearly', label: 'Special assessments (CDD), yearly', kind: 'money', hint: () => 'Non-ad valorem charges on the tax bill: a CDD, Mello-Roos, solid waste. Shown on the listing’s tax bill.' },
+      {
+        key: 'insuranceYearly',
+        label: 'Homeowners insurance, yearly',
+        kind: 'money',
+        source: () => (homeState.value.code === US_AVERAGE.code ? undefined : `${homeState.value.name} average`),
+        hint: () =>
+          `Get a quote. The ${homeState.value.name} average is about ${money((homeState.value.insurance * values.value.price) / INSURANCE_BASIS)} a year at this price (NerdWallet, 2026); age, roof and distance to the coast move it a lot.`
+      },
+      { key: 'floodInsuranceYearly', label: 'Flood insurance, yearly', kind: 'money', hint: () => 'Not in homeowners policies. Required by the lender in a high-risk FEMA zone (A or V).' },
       { key: 'hoaMonthly', label: 'HOA dues a month', kind: 'money' },
       { key: 'maintenanceRate', label: 'Upkeep and repairs, yearly', kind: 'percent', max: 5, step: 2, hint: () => `${money((values.value.price * values.value.maintenanceRate) / 12)} a month. Not in the payment, but a real cost; about 1% of the value a year, more for an older home.` },
-      { key: 'costGrowth', label: 'Tax, insurance and HOA rise, yearly', kind: 'percent', max: 15, hint: () => 'The escrow part of the payment goes up over time even on a fixed-rate loan.' }
+      { key: 'costGrowth', label: 'Insurance and HOA rise, yearly', kind: 'percent', max: 15, hint: () => 'The escrow part of the payment goes up over time even on a fixed-rate loan.' }
     ]
   },
   {
@@ -264,13 +364,16 @@ const models = Object.fromEntries(
     const model: WritableComputedRef<number | null> =
       spec.kind === 'percent'
         ? computed({ get: () => Math.round(raw.value * 1e6) / 1e4, set: (value) => (raw.value = value === null ? NaN : value / 100) })
-        : computed({ get: () => raw.value, set: (value) => (raw.value = value === null ? NaN : value) })
+        : spec.kind === 'year'
+          ? computed({ get: () => (raw.value > 0 ? raw.value : null), set: (value) => (raw.value = value === null ? 0 : value) })
+          : computed({ get: () => raw.value, set: (value) => (raw.value = value === null ? NaN : value) })
     return [spec.key, model]
   })
 ) as Record<Key, WritableComputedRef<number | null>>
 
 const realText = (spec: FieldSpec) => {
   const value = scenario.real.value[spec.key]
+  if (spec.kind === 'year' && !value) return 'not set'
   return spec.kind === 'money' ? money(value) : spec.kind === 'percent' ? `${Math.round(value * 10000) / 100}%` : String(value)
 }
 const inputProps = (spec: FieldSpec) =>
@@ -278,7 +381,7 @@ const inputProps = (spec: FieldSpec) =>
     ? { mode: 'currency', currency: 'USD', locale: 'en-US', maxFractionDigits: 0, min: 0 }
     : spec.kind === 'percent'
       ? { suffix: '%', maxFractionDigits: spec.step ?? 2, min: spec.min ?? 0, max: spec.max }
-      : { useGrouping: false, min: spec.min, max: spec.max }
+      : { useGrouping: false, min: spec.min, max: spec.max, placeholder: spec.kind === 'year' ? 'Not set' : undefined }
 
 /* ---- chart ---- */
 
@@ -298,7 +401,7 @@ const chart = computed<ChartBuilder>(() => {
     const parts: { label: string; pick: (year: (typeof years)[number]) => number; role: number }[] = [
       { label: 'Principal', pick: (year) => year.principal, role: 2 },
       { label: 'Interest', pick: (year) => year.interest, role: 0 },
-      { label: 'Tax and insurance', pick: (year) => year.tax + year.insurance, role: 1 },
+      { label: 'Tax and insurance', pick: (year) => year.tax + year.assessments + year.insurance, role: 1 },
       { label: 'PMI', pick: (year) => year.pmi, role: 7 },
       { label: 'HOA', pick: (year) => year.hoa, role: 3 },
       { label: 'Upkeep', pick: (year) => year.maintenance, role: 6 }
@@ -407,7 +510,7 @@ const scaleNote = computed(() => (split.value ? `Your ${pct(share.value)} share.
             <div>
               <dt>Cash to close{{ split ? ', your share' : '' }}</dt>
               <dd class="num">{{ money(mine(result.cashToClose.total)) }}</dd>
-              <dd class="sub muted">{{ pct(values.downPayment) }} down + closing{{ result.cashToClose.points ? ' + points' : '' }}</dd>
+              <dd class="sub muted">{{ pct(values.downPayment) }} down + closing{{ result.cashToClose.mortgageTax ? ' + mortgage taxes' : '' }}{{ result.cashToClose.points ? ' + points' : '' }}</dd>
             </div>
             <div>
               <dt>Loan</dt>
@@ -511,6 +614,23 @@ const scaleNote = computed(() => (split.value ? `Your ${pct(share.value)} share.
 
         <section class="panel">
           <div class="panel-head">
+            <h2>{{ homeState.code === 'US' ? 'Local checks' : `${homeState.name} checks` }}</h2>
+            <p class="muted">{{ checks.filter((check) => check.level === 'warn').length ? `${checks.filter((check) => check.level === 'warn').length} to look at` : '' }}</p>
+          </div>
+          <p v-if="homeState.code === 'US'" class="muted small">Pick the state under Home to start from its property tax and insurance and see what to check there.</p>
+          <ul v-else class="checks-list">
+            <li v-for="check in checks" :key="check.title" :class="check.level">
+              <i :class="CHECK_ICON[check.level]" aria-hidden="true"></i>
+              <div>
+                <strong>{{ check.title }}</strong>
+                <p>{{ check.text }}</p>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
             <h2>Over the loan</h2>
             <SelectButton v-model="chartView" :options="[...VIEWS]" option-label="label" option-value="value" :allow-empty="false" size="small" aria-label="Chart" />
           </div>
@@ -548,7 +668,7 @@ const scaleNote = computed(() => (split.value ? `Your ${pct(share.value)} share.
                   <th scope="row">{{ year.year }} <span class="muted">· {{ calendarYear(year.year) }}</span></th>
                   <td class="num r">{{ money(mine(year.principal)) }}</td>
                   <td class="num r">{{ money(mine(year.interest)) }}</td>
-                  <td class="num r">{{ money(mine(year.tax + year.insurance + year.pmi + year.hoa)) }}</td>
+                  <td class="num r">{{ money(mine(year.tax + year.assessments + year.insurance + year.pmi + year.hoa)) }}</td>
                   <td class="num r">{{ money(mine(year.balance)) }}</td>
                   <td class="num r">{{ money(mine(year.equity)) }}</td>
                 </tr>
@@ -562,7 +682,8 @@ const scaleNote = computed(() => (split.value ? `Your ${pct(share.value)} share.
           <summary>How this is worked out</summary>
           <ul>
             <li>Month by month, like the lender’s schedule: a fixed principal and interest payment; each month’s interest is the balance times the rate ÷ 12, and the rest pays down the balance. Extra principal comes straight off the balance, so the loan ends sooner and the payment stays the same.</li>
-            <li>Escrow: property tax and insurance are a twelfth of the year’s bill, added to the payment. They and HOA dues rise each year by the rate you set, so the payment does too even with a fixed rate.</li>
+            <li>Escrow: property tax (the rate on the price less any homestead exemption, plus special assessments) and homeowners and flood insurance are a twelfth of the year’s bill, added to the payment. Tax rises by its own rate (a state cap such as Florida’s 3% can hold it down), insurance and HOA dues by theirs, so the payment rises even with a fixed rate.</li>
+            <li>States: picking one starts property tax at its rate (the average across homeowners, or what a new buyer typically pays where caps make those differ, as in Florida and California) and insurance at its average for $400,000 of coverage, scaled to the price (NerdWallet, 2026). Florida adds the homestead exemption, the Save Our Homes cap and the mortgage taxes due at closing. The checks list what to look up for the address.</li>
             <li>PMI applies with less than 20% down: a yearly share of the original loan, until the balance reaches {{ pct(PMI_ENDS_AT) }} of the price (cancelled automatically by law; you can ask at 80%) or the middle of the term. FHA loans charge mortgage insurance differently and aren’t modelled.</li>
             <li>Closing comes this month and the first payment the month after next. Cash to close is the down payment, points on the loan and closing costs on the price.</li>
             <li>Upkeep isn’t billed but is a real cost of owning: a share of the home’s value each year.</li>
@@ -586,6 +707,20 @@ const scaleNote = computed(() => (split.value ? `Your ${pct(share.value)} share.
             <i class="pi pi-chevron-down" aria-hidden="true"></i>
           </summary>
           <div class="grid">
+            <div v-if="group.title === 'Home'" class="state-field">
+              <label for="mortgage-state" class="state-label">State</label>
+              <Select
+                v-model="stateCode"
+                input-id="mortgage-state"
+                :options="STATE_OPTIONS"
+                option-label="label"
+                option-value="value"
+                filter
+                filter-placeholder="Search"
+                fluid
+              />
+              <small class="muted">Sets property tax, insurance and closing taxes, and the checks.</small>
+            </div>
             <SimField
               v-for="spec in group.fields"
               :key="spec.key"
@@ -617,10 +752,12 @@ const scaleNote = computed(() => (split.value ? `Your ${pct(share.value)} share.
   /* chart palette slots that have no app-wide variable */
   --c-insurance: #d55181;
   --c-hoa: #c98500;
+  --c-assessments: #9085e9;
 }
 :root[data-theme='light'] .layout {
   --c-insurance: #e87ba4;
   --c-hoa: #eda100;
+  --c-assessments: #6250d6;
 }
 .results,
 .inputs {
@@ -800,6 +937,54 @@ const scaleNote = computed(() => (split.value ? `Your ${pct(share.value)} share.
 }
 .swatch.dashed {
   background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 9px);
+}
+
+.state-field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  grid-column: 1 / -1;
+}
+.state-label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.state-field small {
+  font-size: 0.75rem;
+}
+.checks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.checks-list li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.checks-list .pi {
+  margin-top: 2px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.checks-list .warn .pi {
+  color: #c98500;
+}
+.checks-list .good .pi {
+  color: var(--good);
+}
+.checks-list strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.checks-list p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
 }
 
 /* Inputs on simulator pages get a dashed edge: scratch numbers, not your saved ones. */

@@ -80,6 +80,7 @@
 - [x] Cash flow estimates: typical pay, rent and utilities can be counted into a month until the real entries are in (Devin, 2026-12-21)
 - [ ] Next playground: home budgeting (down payment, 401k %, savings), built on the same plumbing
 - [x] Mortgage calculator page (payment with escrow and PMI, cash to close, partner share, affordability, rent vs buy) and a More tab on phones
+- [x] Mortgage: state picker with state tax and insurance figures, Florida homestead/Save Our Homes/mortgage taxes, and state checks
 - [x] Realistic Retirement (Devin, 2026-11-01): spending target in today's dollars up front, loans dropping off at payoff,
   health insurance before 65, tax on withdrawals, Social Security estimate, market ups and downs (chance it lasts,
   range on the chart), today's/future dollars, monthly retirement budget

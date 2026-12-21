@@ -4,8 +4,10 @@
 // Month by month, the way a lender and an escrow account work it out:
 // - Principal and interest: the standard fixed payment; extra principal (monthly, and once a year)
 //   comes straight off the balance, so the loan ends early and the payment stays the same.
-// - Escrow: property tax and homeowners insurance as a twelfth of the year's bill, rising each
-//   year by `costGrowth`. HOA dues rise the same way.
+// - Escrow: property tax (on the price less any exemption, such as a homestead exemption) and
+//   homeowners and flood insurance as a twelfth of the year's bill. Tax rises each year by `taxGrowth`
+//   (a state cap such as Florida's Save Our Homes can hold it down); insurance and HOA dues by
+//   `costGrowth`. Special assessments on the tax bill (a CDD, Mello-Roos) stay flat.
 // - PMI: only when you put down less than 20%. A yearly share of the original loan, charged until
 //   the balance reaches 78% of the price (when it's cancelled automatically under the Homeowners
 //   Protection Act) or the middle of the term, whichever is first.
@@ -23,9 +25,18 @@ export interface MortgageInputs {
   points: number
   /** other closing costs: share of the price */
   closingCosts: number
-  /** property tax a year: share of the price */
+  /** property tax a year: share of the taxable value (the price less `taxExemption`) */
   propertyTaxRate: number
+  /** value taken off the price before tax (a homestead exemption) */
+  taxExemption?: number
+  /** yearly rise in property tax; defaults to costGrowth */
+  taxGrowth?: number
+  /** special assessments on the tax bill a year (CDD, Mello-Roos), flat */
+  assessmentsYearly?: number
+  /** state taxes on the mortgage paid at closing (Florida's doc stamps and intangible tax): share of the loan */
+  mortgageTaxRate?: number
   insuranceYearly: number
+  floodInsuranceYearly?: number
   /** PMI a year: share of the original loan */
   pmiRate: number
   hoaMonthly: number
@@ -50,6 +61,9 @@ export interface MortgageMonth {
   /** balance after this payment */
   balance: number
   tax: number
+  /** special assessments on the tax bill */
+  assessments: number
+  /** homeowners plus flood insurance */
   insurance: number
   pmi: number
   hoa: number
@@ -64,6 +78,7 @@ export interface MortgageYear {
   principal: number
   interest: number
   tax: number
+  assessments: number
   insurance: number
   pmi: number
   hoa: number
@@ -89,14 +104,23 @@ export function monthlyPayment(loan: number, rate: number, termYears: number): n
 export const loanAmount = (inputs: Pick<MortgageInputs, 'price' | 'downPayment'>): number =>
   Math.max(0, inputs.price * (1 - Math.min(1, Math.max(0, inputs.downPayment))))
 
-/** Cash due at closing: down payment, points and other closing costs. */
+/** Cash due at closing: down payment, points, state mortgage taxes and other closing costs. */
 export function cashToClose(inputs: MortgageInputs) {
   const loan = loanAmount(inputs)
   const down = inputs.price - loan
   const points = loan * inputs.points
+  const mortgageTax = loan * (inputs.mortgageTaxRate || 0)
   const closing = inputs.price * inputs.closingCosts
-  return { down, points, closing, total: down + points + closing }
+  return { down, points, mortgageTax, closing, total: down + points + mortgageTax + closing }
 }
+
+/** The first year's property tax, before special assessments. */
+export const yearlyPropertyTax = (inputs: Pick<MortgageInputs, 'price' | 'propertyTaxRate' | 'taxExemption'>): number =>
+  Math.max(0, inputs.price - (inputs.taxExemption || 0)) * inputs.propertyTaxRate
+
+/** Everything a month of owning costs, from one schedule row. */
+export const owningCost = (row: MortgageMonth): number =>
+  row.principal + row.interest + row.tax + row.assessments + row.insurance + row.pmi + row.hoa + row.maintenance
 
 const grown = (amount: number, rate: number, years: number) => amount * Math.pow(1 + rate, years)
 
@@ -124,8 +148,9 @@ export function schedule(inputs: MortgageInputs): MortgageMonth[] {
       principal: scheduled + extra,
       extra,
       balance,
-      tax: grown(inputs.price * inputs.propertyTaxRate, inputs.costGrowth, year) / 12,
-      insurance: grown(inputs.insuranceYearly, inputs.costGrowth, year) / 12,
+      tax: grown(yearlyPropertyTax(inputs), inputs.taxGrowth ?? inputs.costGrowth, year) / 12,
+      assessments: (inputs.assessmentsYearly || 0) / 12,
+      insurance: grown(inputs.insuranceYearly + (inputs.floodInsuranceYearly || 0), inputs.costGrowth, year) / 12,
       pmi,
       hoa: grown(inputs.hoaMonthly, inputs.costGrowth, year),
       maintenance: (grown(inputs.price, inputs.appreciation, year) * inputs.maintenanceRate) / 12,
@@ -142,17 +167,18 @@ export function byYear(rows: MortgageMonth[]): MortgageYear[] {
     const yearIndex = Math.floor(row.index / 12)
     let year = years[yearIndex]
     if (!year) {
-      year = { year: yearIndex + 1, principal: 0, interest: 0, tax: 0, insurance: 0, pmi: 0, hoa: 0, maintenance: 0, total: 0, balance: 0, value: 0, equity: 0 }
+      year = { year: yearIndex + 1, principal: 0, interest: 0, tax: 0, assessments: 0, insurance: 0, pmi: 0, hoa: 0, maintenance: 0, total: 0, balance: 0, value: 0, equity: 0 }
       years[yearIndex] = year
     }
     year.principal += row.principal
     year.interest += row.interest
     year.tax += row.tax
+    year.assessments += row.assessments
     year.insurance += row.insurance
     year.pmi += row.pmi
     year.hoa += row.hoa
     year.maintenance += row.maintenance
-    year.total += row.principal + row.interest + row.tax + row.insurance + row.pmi + row.hoa + row.maintenance
+    year.total += owningCost(row)
     year.balance = row.balance
     year.value = row.value
     year.equity = row.value - row.balance
@@ -165,7 +191,7 @@ export interface MortgageSummary {
   /** principal and interest, before extra */
   payment: number
   /** the first month's payment, split up (what the lender bills, escrow included) */
-  firstMonth: { principalAndInterest: number; tax: number; insurance: number; pmi: number; hoa: number; total: number; maintenance: number }
+  firstMonth: { principalAndInterest: number; tax: number; assessments: number; insurance: number; pmi: number; hoa: number; total: number; maintenance: number }
   cashToClose: ReturnType<typeof cashToClose>
   months: number
   totalInterest: number
@@ -190,14 +216,15 @@ export function summarize(inputs: MortgageInputs): MortgageSummary {
   const first = rows[0]
   const firstMonth = {
     principalAndInterest: payment,
-    tax: first?.tax ?? (inputs.price * inputs.propertyTaxRate) / 12,
-    insurance: first?.insurance ?? inputs.insuranceYearly / 12,
+    tax: first?.tax ?? yearlyPropertyTax(inputs) / 12,
+    assessments: first?.assessments ?? (inputs.assessmentsYearly || 0) / 12,
+    insurance: first?.insurance ?? (inputs.insuranceYearly + (inputs.floodInsuranceYearly || 0)) / 12,
     pmi: first?.pmi ?? 0,
     hoa: first?.hoa ?? inputs.hoaMonthly,
     maintenance: first?.maintenance ?? (inputs.price * inputs.maintenanceRate) / 12,
     total: 0
   }
-  firstMonth.total = firstMonth.principalAndInterest + firstMonth.tax + firstMonth.insurance + firstMonth.pmi + firstMonth.hoa
+  firstMonth.total = firstMonth.principalAndInterest + firstMonth.tax + firstMonth.assessments + firstMonth.insurance + firstMonth.pmi + firstMonth.hoa
   const close = cashToClose(inputs)
   return {
     loan,
@@ -210,7 +237,7 @@ export function summarize(inputs: MortgageInputs): MortgageSummary {
     pmiMonths: rows.filter((row) => row.pmi > 0).length,
     baseMonths: base.length,
     baseInterest: sum(base, (row) => row.interest),
-    totalPaid: close.total + sum(rows, (row) => row.principal + row.interest + row.tax + row.insurance + row.pmi + row.hoa),
+    totalPaid: close.total + sum(rows, (row) => owningCost(row) - row.maintenance),
     rows,
     years: byYear(rows)
   }
@@ -251,8 +278,10 @@ export function rentVsBuy(inputs: MortgageInputs, rent: RentComparison, years = 
     const year = Math.floor(index / 12)
     const row = rows[index]
     const owning = row
-      ? row.principal + row.interest + row.tax + row.insurance + row.pmi + row.hoa + row.maintenance
-      : grown(inputs.price * inputs.propertyTaxRate + inputs.insuranceYearly, inputs.costGrowth, year) / 12 +
+      ? owningCost(row)
+      : grown(yearlyPropertyTax(inputs), inputs.taxGrowth ?? inputs.costGrowth, year) / 12 +
+        (inputs.assessmentsYearly || 0) / 12 +
+        grown(inputs.insuranceYearly + (inputs.floodInsuranceYearly || 0), inputs.costGrowth, year) / 12 +
         grown(inputs.hoaMonthly, inputs.costGrowth, year) +
         (grown(inputs.price, inputs.appreciation, year) * inputs.maintenanceRate) / 12
     const renting = grown(rent.rentMonthly, rent.rentGrowth, year)
