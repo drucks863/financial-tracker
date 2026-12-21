@@ -29,6 +29,8 @@ const yearAgo = computed(() => {
   return all.value.find((p) => p.date.startsWith(target)) || null
 })
 const first = computed(() => all.value[0])
+// the highest month-end net worth on record (the earliest month, if it was reached more than once)
+const peak = computed(() => all.value.reduce<NetWorthPoint | null>((best, p) => (!best || p.total > best.total ? p : best), null))
 // Percent change only makes sense against a positive starting value.
 // Expected monthly growth from the financial profile: contributions (yours, company, paycheck deductions)
 // plus loan principal paid down. Market moves come on top of this.
@@ -531,6 +533,10 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
         <p class="ink2">Net worth on {{ shortDate(last.date) }}</p>
         <p class="hero-num num">{{ money(last.total) }}</p>
         <p v-if="last.debt" class="muted small num">{{ money(last.assets) }} assets · −{{ money(last.debt) }} debt</p>
+        <p v-if="peak && all.length > 1" class="muted small num peak">
+          <template v-if="peak.date === last.date"><span class="pos">All-time high</span> this month</template>
+          <template v-else>All-time high {{ money(peak.total) }} in {{ shortDate(peak.date) }} · <span class="neg">{{ signedMoney(last.total - peak.total) }}</span> since</template>
+        </p>
       </div>
       <dl class="changes">
         <div v-if="prev">
@@ -750,6 +756,9 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
 }
 .copies {
   margin: 10px 0 0;
+}
+.peak {
+  margin-top: 2px;
 }
 .equity {
   margin: 6px 0 0;
