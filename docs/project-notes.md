@@ -431,6 +431,19 @@ saved in the browser only.
   swing is the standard deviation; trend is a least-squares line, shown per month. "vs last year" compares the
   same months of the year before, so a part year is fair. Up/down chart colors are `good`/`bad` in
   `lib/chart-colors.ts`, matching `--good`/`--bad`.
+- **Estimates on Cash flow** (Devin, 2026-12-21: "auto include average (or median) wage income and rent expense
+  and utility expense so I can get an idea where I'm at for the month", clearly marked "estimate" until the real
+  numbers are in; then "just on the cashflow page... a little section under the tab and search bar where I can
+  click to add them"; a first version on the Overview was dropped). A "Not entered yet" section under the type
+  tabs and search lists chips for the current month, the month before and later months. Tapping a chip counts
+  it in as a dashed "Estimate" row (totals then say "est."); tapping the row opens Add entry prefilled. Which chips
+  are counted in is kept per browser (localStorage `financial-tracker.cashflow-estimates`), never saved as entries,
+  and other pages show recorded entries only. Math in `lib/estimates.ts` (tested): per subcategory of the wage
+  income categories (`isWageCategory`: Wages, Salary, Pay...) and the essential expense categories (rent,
+  utilities), over the 6 months before; **median** entry amount and median entries per month (so a bonus, a third
+  paycheck or a summer power bill doesn't skew it); only subcategories seen in at least half the recent months.
+  A month gets the usual entries it's still missing (one paycheck in → one more estimated; the electric bill in at
+  any amount → no estimate).
 - Category icons (2026-11-01, Devin wanted repeated actions quicker to scan): every category gets a PrimeIcons
   icon picked from the words in its name (`lib/category-icons.ts`, tag icon when nothing matches), shown on a tile
   tinted with the category's chart color (`CategoryIcon.vue`). Icons carry the identity, since only the top five
