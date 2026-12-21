@@ -123,3 +123,4 @@
 - [x] Profile: removed the 🔗 link markers (Devin, 2026-12-21)
 - [x] Retirement: simplified (secondary groups fold away, hints on focus) and no "plan" wording anywhere on it or in the nav (2026-12-21)
 - [x] Trends: statistics table (median, lowest/highest month, typical swing, trend), same-months-last-year comparison, and charts for left over with savings rate, smoothed spending with a trend line, running totals, and category share / change vs last year (2026-12-21)
+- [x] Deployed main 9190e24 (PR #33 Cash flow estimates, PR #34 Trends finished months) as Lambda version 25, 2026-12-21
