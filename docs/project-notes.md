@@ -247,9 +247,9 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
 - The app does the math. Inputs: yearly salary, pay frequency (weekly, every two weeks, twice
   a month, monthly), effective tax rate, your 401k % and company 401k %, other paycheck
   deductions as amounts per paycheck (HSA...), optional actual take-home per paycheck.
-- The 401k is Roth unless the "Roth (taxed now)" switch is off (`k401Roth`, missing = Roth, since Devin's is):
-  the take-home estimate taxes pay less the other deductions, then takes the Roth 401k out after tax. Before
-  2026-12-21 it always took the 401k out before tax (~$66/mo high on a $3,000 paycheck at 10%).
+- The 401k is traditional (pre-tax) unless the "Roth (taxed now)" switch is on (`k401Roth`, missing = off).
+  Devin's 401k was Roth for a while and is traditional now (Devin, 2026-12-21). With the switch on, the
+  take-home estimate taxes pay less the other deductions, then takes the Roth 401k out after tax.
 - "After housing" counts each loan's payment only in months the schedule has one due (none the month before
   the first payment, the smaller last payment in the payoff month); fixed 2026-12-21 in the math audit.
 - Rent and bills: a list of items, each with its monthly cost and your share %. Solo = 100%.
@@ -312,7 +312,7 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   withdrawals**. Social Security defaults to an estimate (`estimateSocialSecurity`: today's salary for each year from
   22 to retirement, best 35, 2026 bend points $1,286/$7,749, earnings cap $184,500, claim-age factor) and follows
   salary and retire age until a figure is typed. Tax defaults from Net worth account names (`estimateWithdrawalTax`:
-  Roth/HSA 0%, brokerage/taxable 5%, anything else 12%; Devin's "401k" is a Roth 401k, so he may lower it).
+  Roth/HSA 0%, brokerage/taxable 5%, anything else 12%; Devin's "401k" was Roth for a while and is traditional now).
   **Ups and downs**: 500 seeded runs of lognormal yearly returns (median = the average return, spread = volatility);
   the headline is the earliest age that lasts in at least the chosen share of runs (default 90%), with the
   average-years age underneath; the chart shows the 10th–90th percentile band (axis capped so the average line reads).

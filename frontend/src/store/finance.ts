@@ -17,7 +17,7 @@ export const emptyPlan = (): Plan => ({
   taxRate: 0.22,
   takeHome: null,
   k401: 0,
-  k401Roth: true,
+  k401Roth: false,
   match: 0,
   deductions: [],
   housing: [],
