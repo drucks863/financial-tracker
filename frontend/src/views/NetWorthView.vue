@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import DatePicker from 'primevue/datepicker'
@@ -12,9 +12,9 @@ import BaseChart from '../components/BaseChart.vue'
 import { state, netWorthSeries, saveSnapshot, deleteSnapshot, addAccount, profileCopies, NW_GROUPS } from '../store/finance'
 import { profileCopyOf } from '../lib/net-worth-import'
 import { money, signedMoney, pct, shortDate, ymLabel, localIso } from '../lib/format'
-import { series, ROLE, brand } from '../lib/chart-colors'
+import { series, ROLE, brand, good, bad } from '../lib/chart-colors'
 import type { ChartBuilder } from '../lib/chart-types'
-import type { ScriptableContext } from 'chart.js'
+import type { ScriptableContext, TooltipItem } from 'chart.js'
 import { loanSummary, currentYm } from '../lib/loan'
 import { planned } from '../store/plan'
 import type { AccountGroup, NetWorthPoint } from '../types'
@@ -51,13 +51,39 @@ const shown = computed(() => {
   return r === 'all' ? all.value : all.value.slice(-(r + 1))
 })
 
-// "Trend" draws only the net worth line on an axis fitted to it, so gradual change is visible;
-// "Breakdown" is the stacked view from zero. Both tooltips list every group.
-const view = ref<'trend' | 'breakdown'>('trend')
-const VIEWS = [
-  { label: 'Trend', value: 'trend' },
-  { label: 'Breakdown', value: 'breakdown' }
+// Chart picker. "Trend" draws only the net worth line on an axis fitted to it, so gradual change is
+// visible; "Breakdown" is the stacked view from zero; the rest look at the month-to-month changes.
+// Green is always up and red down. The choice is remembered in this browser.
+type ChartView = 'trend' | 'change' | 'waterfall' | 'split' | 'groups' | 'breakdown' | 'yoy'
+const VIEWS: { label: string; value: ChartView; note: string }[] = [
+  { label: 'Trend line', value: 'trend', note: 'Axis fitted to your net worth; tap a month for the breakdown' },
+  { label: 'Monthly change', value: 'change', note: 'How much net worth went up or down each month' },
+  { label: 'Waterfall', value: 'waterfall', note: 'From the first month shown, step by step to the latest' },
+  { label: 'Saved vs market', value: 'split', note: 'What you put in each month (from your profile) vs what the market did' },
+  { label: 'Stacked by group', value: 'groups', note: 'Assets stacked above zero, debt below; the line is net worth' },
+  { label: 'Breakdown (area)', value: 'breakdown', note: 'Assets stacked above zero, debt below; the line is net worth' },
+  { label: 'Year over year', value: 'yoy', note: 'Each year on the same January to December axis' }
 ]
+const VIEW_KEY = 'financial-tracker.netWorthChart'
+const view = ref<ChartView>(VIEWS.find((v) => v.value === localStorage.getItem(VIEW_KEY))?.value ?? 'trend')
+watch(view, (v) => localStorage.setItem(VIEW_KEY, v))
+// "Saved vs market" needs the expected monthly saving from the financial profile.
+const views = computed(() => VIEWS.filter((v) => v.value !== 'split' || expected.value.total > 0))
+const shownView = computed<ChartView>(() => (views.value.some((v) => v.value === view.value) ? view.value : 'trend'))
+const viewNote = computed(() => VIEWS.find((v) => v.value === shownView.value)?.note ?? '')
+// month-to-month changes within the shown range (the range keeps one extra month in front for this)
+const changes = computed(() => shown.value.slice(1).map((p, i) => ({ date: p.date, change: p.total - shown.value[i].total })))
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// last four calendar years with a snapshot, oldest first; a month without one is left as a gap
+const years = computed(() => {
+  const byYear = new Map<string, (number | null)[]>()
+  for (const p of all.value) {
+    const y = p.date.slice(0, 4)
+    if (!byYear.has(y)) byYear.set(y, Array(12).fill(null))
+    byYear.get(y)![+p.date.slice(5, 7) - 1] = p.total
+  }
+  return [...byYear.entries()].slice(-4).map(([year, data]) => ({ year, data }))
+})
 
 const GROUP_COLOR: Record<AccountGroup, number> = { Cash: ROLE.cash, Investments: ROLE.investments, 'Other assets': ROLE.other, Debt: ROLE.debt }
 const groupsInUse = computed(() =>
@@ -82,7 +108,13 @@ const chart = computed<ChartBuilder>(() => {
   })
   const hasDebt = pts.some((p) => p.debt > 0)
   const offset = hasDebt ? 2 : 1 // datasets before the group layers
-  if (view.value === 'trend') {
+  const v = shownView.value
+  if (v === 'change') return changeChart.value
+  if (v === 'waterfall') return waterfallChart.value
+  if (v === 'split') return splitChart.value
+  if (v === 'groups') return groupsChart.value
+  if (v === 'yoy') return yoyChart.value
+  if (v === 'trend') {
     const debtGroup = groupsInUse.value.includes('Debt')
     return (dark, c) => ({
       type: 'line',
@@ -193,6 +225,146 @@ const chart = computed<ChartBuilder>(() => {
       }
     }
   })
+})
+
+const upDown = (values: number[], dark: boolean) => values.map((v) => (v >= 0 ? good(dark) : bad(dark)))
+const signedLabel = (ctx: TooltipItem<'bar'>) => ` ${ctx.dataset.label}: ${signedMoney(ctx.parsed.y)}`
+
+// Monthly change: green and red bars, with a 3-month average to show the run rate.
+const changeChart = computed<ChartBuilder>(() => {
+  const rows = changes.value
+  const values = rows.map((r) => r.change)
+  const average = values.map((_, i) => {
+    const window = values.slice(Math.max(0, i - 2), i + 1)
+    return i < 2 ? null : window.reduce((a, b) => a + b, 0) / window.length
+  })
+  return (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels: rows.map((r) => shortDate(r.date)),
+      datasets: [
+        { type: 'line' as const, label: '3-month average', data: average, borderColor: c.ink, backgroundColor: c.ink, borderWidth: 2, pointRadius: 0, tension: 0.3, spanGaps: true, order: 0 },
+        { label: 'Change', data: values, backgroundColor: upDown(values, dark), borderRadius: 3, borderSkipped: false as const, order: 1 }
+      ]
+    },
+    options: { plugins: { tooltip: { callbacks: { label: signedLabel } } } }
+  })
+})
+
+// Waterfall: the first month's total, a floating step for each month, then the latest total.
+const waterfallChart = computed<ChartBuilder>(() => {
+  const pts = shown.value
+  const steps = changes.value
+  const totals = pts.map((p) => p.total)
+  // the axis starts a little under the lowest total so the steps aren't dwarfed by a bar from zero
+  const low = totals.length ? Math.min(...totals) : 0
+  const high = totals.length ? Math.max(...totals) : 0
+  // rounded down to a tidy step (a tenth to a half of the spread) so the bottom tick reads cleanly
+  const step = 10 ** Math.floor(Math.log10(Math.max(1, high - low))) / 2
+  const padded = Math.floor((low - (high - low) * 0.1) / step) * step
+  const floor = low >= 0 ? Math.max(0, padded) : padded
+  const labels = [shortDate(pts[0]?.date ?? ''), ...steps.map((s) => shortDate(s.date)), 'Now']
+  return (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Net worth',
+          data: [
+            [floor, pts[0]?.total ?? 0],
+            ...steps.map((_, i) => [pts[i].total, pts[i + 1].total]),
+            [floor, pts.at(-1)?.total ?? 0]
+          ] as [number, number][],
+          backgroundColor: [c.muted, ...upDown(steps.map((s) => s.change), dark), c.muted],
+          borderRadius: 3,
+          borderSkipped: false as const
+        }
+      ]
+    },
+    options: {
+      scales: { y: { min: floor, beginAtZero: false } },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const i = ctx.dataIndex
+              if (i === 0 || i === labels.length - 1) return ` Net worth: ${money(i === 0 ? pts[0].total : pts.at(-1)!.total)}`
+              return [` Change: ${signedMoney(steps[i - 1].change)}`, ` Net worth: ${money(pts[i].total)}`]
+            }
+          }
+        }
+      }
+    }
+  })
+})
+
+// Saved vs market: the expected monthly saving (contributions plus loan principal, from the
+// financial profile) and whatever else moved, which is mostly the market. Positives stack up from
+// zero and negatives down, so a month where the market took more than you put in dips below.
+const splitChart = computed<ChartBuilder>(() => {
+  const rows = changes.value
+  const putIn = expected.value.total
+  const market = rows.map((r) => r.change - putIn)
+  return (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels: rows.map((r) => shortDate(r.date)),
+      datasets: [
+        { type: 'line' as const, label: 'Total change', data: rows.map((r) => r.change), borderColor: c.ink, backgroundColor: c.ink, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.25, stack: 'total', order: 0 },
+        { label: 'You put in', data: rows.map(() => putIn), backgroundColor: series(ROLE.investments, dark), stack: 'month', order: 1 },
+        { label: 'Market', data: market, backgroundColor: upDown(market, dark), stack: 'month', order: 1 }
+      ]
+    },
+    options: {
+      scales: { x: { stacked: true }, y: { stacked: true } },
+      plugins: { tooltip: { callbacks: { label: signedLabel } } }
+    }
+  })
+})
+
+// Stacked by group: the Breakdown as bars, one per month.
+const groupsChart = computed<ChartBuilder>(() => {
+  const pts = shown.value
+  const groups = groupsInUse.value.filter((g) => g !== 'Debt')
+  const hasDebt = pts.some((p) => p.debt > 0)
+  return (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels: pts.map((p) => shortDate(p.date)),
+      datasets: [
+        { type: 'line' as const, label: 'Net worth', data: pts.map((p) => p.total), borderColor: c.ink, backgroundColor: c.ink, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25, stack: 'total', order: 0 },
+        ...groups.map((g) => ({ label: g, data: pts.map((p) => p.byGroup[g]), backgroundColor: series(GROUP_COLOR[g], dark), stack: 'groups', order: 1 })),
+        ...(hasDebt ? [{ label: 'Debt', data: pts.map((p) => -p.debt), backgroundColor: series(ROLE.debt, dark), stack: 'groups', order: 1 }] : [])
+      ]
+    },
+    options: { scales: { x: { stacked: true }, y: { stacked: true } } }
+  })
+})
+
+// Year over year: the latest year in brand green, earlier ones in fading greys.
+const yoyChart = computed<ChartBuilder>(() => {
+  const list = years.value
+  return (dark, c) => {
+    const fade = [c.axis, c.muted, c.ink2]
+    return {
+      type: 'line',
+      data: {
+        labels: MONTHS,
+        datasets: list.map(({ year, data }, i) => {
+          const latest = i === list.length - 1
+          const color = latest ? brand(dark) : fade[Math.max(0, fade.length - (list.length - 1 - i))]
+          return { label: year, data, borderColor: color, backgroundColor: color, borderWidth: latest ? 2.5 : 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.25, spanGaps: true }
+        })
+      },
+      options: { scales: { y: { beginAtZero: false, grace: '8%' } } }
+    }
+  }
+})
+const yoyLegend = computed(() => {
+  const list = years.value
+  const fade = ['var(--line)', 'var(--muted)', 'var(--ink-2)']
+  return list.map(({ year }, i) => ({ year, color: i === list.length - 1 ? 'var(--brand)' : fade[Math.max(0, fade.length - (list.length - 1 - i))] }))
 })
 
 // Accounts that repeat a profile loan or its property aren't counted (the profile already is).
@@ -393,15 +565,34 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
       <div class="panel-head">
         <div>
           <h2>Over time</h2>
-          <p class="muted">{{ view === 'trend' ? 'Axis fitted to your net worth; tap a month for the breakdown' : 'Assets stacked above zero, debt below; the line is net worth' }}</p>
+          <p class="muted">{{ viewNote }}</p>
         </div>
         <div class="chart-ctrls">
-          <SelectButton v-model="view" :options="VIEWS" option-label="label" option-value="value" :allow-empty="false" size="small" aria-label="Chart view" />
-          <SelectButton v-model="range" :options="RANGES" option-label="label" option-value="value" :allow-empty="false" size="small" aria-label="Range" />
+          <Select v-model="view" :options="views" option-label="label" option-value="value" size="small" aria-label="Chart type" />
+          <SelectButton v-if="shownView !== 'yoy'" v-model="range" :options="RANGES" option-label="label" option-value="value" :allow-empty="false" size="small" aria-label="Range" />
         </div>
       </div>
-      <BaseChart :build="chart" height="300px" label="Net worth over time by account group" />
-      <div v-if="view === 'breakdown'" class="legend">
+      <BaseChart :build="chart" height="300px" :label="`Net worth over time: ${VIEWS.find((v) => v.value === shownView)?.label}`" />
+      <div v-if="shownView === 'change'" class="legend">
+        <span><i class="swatch" style="background: var(--good)"></i>Went up</span>
+        <span><i class="swatch" style="background: var(--bad)"></i>Went down</span>
+        <span><i class="swatch line" style="background: var(--ink)"></i>3-month average</span>
+      </div>
+      <div v-else-if="shownView === 'waterfall'" class="legend">
+        <span><i class="swatch" style="background: var(--muted)"></i>Start and latest</span>
+        <span><i class="swatch" style="background: var(--good)"></i>Up month</span>
+        <span><i class="swatch" style="background: var(--bad)"></i>Down month</span>
+      </div>
+      <div v-else-if="shownView === 'split'" class="legend">
+        <span><i class="swatch" style="background: var(--nw-investments)"></i>You put in ({{ money(expected.total) }} a month)</span>
+        <span><i class="swatch" style="background: var(--good)"></i>Market gain</span>
+        <span><i class="swatch" style="background: var(--bad)"></i>Market loss</span>
+        <span><i class="swatch line" style="background: var(--ink)"></i>Total change</span>
+      </div>
+      <div v-else-if="shownView === 'yoy'" class="legend">
+        <span v-for="y in yoyLegend" :key="y.year"><i class="swatch line" :style="{ background: y.color }"></i>{{ y.year }}</span>
+      </div>
+      <div v-else-if="shownView === 'breakdown' || shownView === 'groups'" class="legend">
         <span><i class="swatch line" style="background: var(--ink)"></i>Net worth</span>
         <span v-for="g in groupsInUse.filter((g) => g !== 'Debt')" :key="g">
           <i class="swatch" :style="{ background: `var(--nw-${g.replace(' ', '-').toLowerCase()})` }"></i>{{ g }}
