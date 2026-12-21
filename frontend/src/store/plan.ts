@@ -35,9 +35,9 @@ export const planned = computed(() => {
   const match = gross * p.match
   const deductions = p.deductions.reduce((a, d) => a + (Number(d.perPaycheck) || 0), 0)
   // Estimate: pay less pre-tax deductions, taxed at the effective rate, less a Roth 401k (taken after tax).
-  // Close enough for planning; the real figure can be entered instead. A 401k is Roth unless set otherwise
-  // (Devin's is); before 2026-12-21 it was always taken before tax, which overstated take-home.
-  const roth = p.k401Roth !== false
+  // Close enough for planning; the real figure can be entered instead. A 401k is traditional (pre-tax) unless
+  // the Roth switch is on; Devin's is traditional now (it was Roth for a while).
+  const roth = p.k401Roth === true
   const taxable = Math.max(0, gross - (roth ? 0 : k401) - deductions)
   const taxes = taxable * p.taxRate
   const estTakeHome = Math.max(0, taxable - taxes - (roth ? k401 : 0))

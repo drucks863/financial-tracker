@@ -50,9 +50,9 @@ function toggleProperty(l: Loan, on: boolean): void {
 }
 const loanInfo = (id: string) => n.value.loans.find((x) => x.loan.id === id)
 
-// A 401k is Roth unless switched off (taken after tax, so it doesn't lower the tax in the estimate).
+// A Roth 401k is taken after tax, so it doesn't lower the tax in the estimate. Off (traditional) unless switched on.
 const k401Roth = computed<boolean>({
-  get: () => p.value.k401Roth !== false,
+  get: () => p.value.k401Roth === true,
   set: (on) => (p.value.k401Roth = on)
 })
 

@@ -14,7 +14,6 @@ class PlanCalculatorTest {
         payFrequency = PayFrequency.BIWEEKLY,
         taxRate = 0.2,
         k401 = 0.1,
-        k401Roth = false,
         match = 0.05,
         deductions = listOf(PayDeduction("d", "HSA", 100.0)),
         housing = listOf(SharedCost("r", "Rent", 2000.0, 0.5), SharedCost("w", "Water", 100.0, 1.0)),
@@ -38,7 +37,8 @@ class PlanCalculatorTest {
         // taxable = 3000 - 100 (HSA) = 2900; taxes 580; take-home 2900 - 580 - 300 = 2020
         assertEquals(580.0, paycheck.taxes, 1e-9)
         assertEquals(2020.0, paycheck.takeHome, 1e-9)
-        assertEquals(true, Plan().k401Roth)
+        // traditional unless switched on
+        assertEquals(false, Plan().k401Roth)
     }
 
     @Test
