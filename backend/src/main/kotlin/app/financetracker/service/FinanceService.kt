@@ -214,6 +214,7 @@ class FinanceService(private val financeRepository: FinanceRepository, private v
         val savedAccount = account.copy(
             id = account.id.ifBlank { newId("a") },
             name = account.name.trim().ifEmpty { badRequest("Account needs a name") },
+            rothShare = account.rothShare?.takeIf { it.isFinite() && it > 0 }?.coerceAtMost(1.0),
         )
         financeRepository.saveAccount(userId, savedAccount)
         return savedAccount

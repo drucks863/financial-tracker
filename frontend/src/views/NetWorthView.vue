@@ -9,7 +9,8 @@ import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import { useToast } from 'primevue/usetoast'
 import BaseChart from '../components/BaseChart.vue'
-import { state, netWorthSeries, saveSnapshot, deleteSnapshot, addAccount, profileCopies, NW_GROUPS } from '../store/finance'
+import { state, netWorthSeries, saveSnapshot, deleteSnapshot, addAccount, setRothShare, profileCopies, NW_GROUPS } from '../store/finance'
+import { canHaveRothPart } from '../lib/retirement'
 import { profileCopyOf } from '../lib/net-worth-import'
 import { money, signedMoney, pct, shortDate, ymLabel, localIso } from '../lib/format'
 import { series, ROLE, brand, good, bad } from '../lib/chart-colors'
@@ -515,6 +516,29 @@ function removeDlg() {
   toast.add({ severity: 'info', summary: 'Snapshot deleted', life: 2000 })
 }
 const history = computed(() => [...all.value].reverse())
+
+/* ---- Roth share of a 401k holding both kinds of money ---- */
+// One balance is entered (the brokerage shows them combined); the share splits it. Gains are shared in
+// proportion, so the share only moves with new contributions (Devin, 2026-12-21).
+const accountById = (id: string) => countedAccounts.value.find((account) => account.id === id)
+const rothEditable = (id: string): boolean => {
+  const account = accountById(id)
+  return !!account && account.group === 'Investments' && canHaveRothPart(account.name)
+}
+const rothSplit = (row: { id: string; value: number }) => {
+  const share = rothEditable(row.id) ? accountById(row.id)?.rothShare ?? 0 : 0
+  return share > 0 ? { share, roth: row.value * share, traditional: row.value * (1 - share) } : null
+}
+const rothDlg = reactive({ open: false, id: '', name: '', value: 0, pct: null as number | null })
+function openRoth(row: { id: string; name: string; value: number }): void {
+  const share = accountById(row.id)?.rothShare ?? 0
+  Object.assign(rothDlg, { open: true, id: row.id, name: row.name, value: row.value, pct: share ? Math.round(share * 10000) / 100 : null })
+}
+function saveRoth(): void {
+  const account = accountById(rothDlg.id)
+  if (account) setRothShare(account, rothDlg.pct === null ? null : Math.min(100, Math.max(0, rothDlg.pct)) / 100)
+  rothDlg.open = false
+}
 const isMobile = () => window.matchMedia('(max-width: 640px)').matches
 </script>
 
@@ -657,6 +681,10 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
               <td>
                 <span class="acct">{{ a.name }}</span>
                 <small class="muted"><i class="group-dot" :style="{ background: `var(--nw-${a.group.replace(' ', '-').toLowerCase()})` }" aria-hidden="true"></i>{{ a.group }} · {{ a.note }}</small>
+                <small v-if="rothSplit(a)" class="muted roth-split num">Roth {{ money(rothSplit(a)!.roth) }} · traditional {{ money(rothSplit(a)!.traditional) }}</small>
+                <button v-if="rothEditable(a.id)" type="button" class="link roth-btn" @click="openRoth(a)">
+                  {{ rothSplit(a) ? `${pct(rothSplit(a)!.share)} Roth · change` : 'Part Roth? Set the Roth share' }}
+                </button>
               </td>
               <td class="r num" :class="{ neg: a.debt && a.value }">{{ a.debt && a.value ? `−${money(a.value)}` : money(a.value) }}</td>
               <td class="r num" :class="a.change === null || a.change === 0 ? 'muted' : a.change > 0 ? 'pos' : 'neg'">
@@ -741,6 +769,35 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
         </div>
       </form>
     </Dialog>
+
+    <Dialog
+      v-model:visible="rothDlg.open"
+      modal
+      :header="`Roth share of ${rothDlg.name}`"
+      :position="isMobile() ? 'bottom' : 'center'"
+      :style="{ width: 'min(420px, 100vw)' }"
+      :pt="{ root: { class: 'entry-dialog' } }"
+      :draggable="false"
+      dismissable-mask
+    >
+      <form class="snap-form" @submit.prevent="saveRoth">
+        <p class="muted small">
+          How much of this account is Roth money. Your plan's balance-by-source page shows it (the Roth line as a percent of the total). Gains and losses are shared in proportion, so it only changes with new contributions; update it every few months. Retirement counts the Roth part as tax-free.
+        </p>
+        <label class="field">
+          <span>Roth share</span>
+          <InputNumber v-model="rothDlg.pct" input-id="roth-share" suffix="%" :min="0" :max="100" :max-fraction-digits="2" fluid />
+        </label>
+        <p v-if="rothDlg.pct" class="small num">
+          Of {{ money(rothDlg.value) }}: Roth {{ money((rothDlg.value * Math.min(100, rothDlg.pct)) / 100) }} · traditional {{ money(rothDlg.value - (rothDlg.value * Math.min(100, rothDlg.pct)) / 100) }}
+        </p>
+        <div class="actions">
+          <span class="grow"></span>
+          <Button type="button" label="Cancel" text severity="secondary" @click="rothDlg.open = false" />
+          <Button type="submit" label="Save" />
+        </div>
+      </form>
+    </Dialog>
   </div>
 </template>
 
@@ -767,6 +824,23 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
 .paid {
   display: block;
   font-size: 0.6875rem;
+}
+.roth-split {
+  display: block;
+  margin-top: 2px;
+}
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+.roth-btn {
+  display: block;
+  margin-top: 2px;
 }
 .page-head {
   display: flex;
