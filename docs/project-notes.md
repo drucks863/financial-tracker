@@ -250,10 +250,12 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
 - Rent and bills: a list of items, each with its monthly cost and your share %. Solo = 100%.
   No separate solo/split switch and no "everyday spending" section (Devin, 2026-10-24).
 - Stored as `plan` on the data (`types.ts` `Plan`); derived figures in `store/plan.ts` (`planned`).
-  Other screens should read `planned`, not recompute. Used by: Overview "Plan check" widget,
+  Other screens should read `planned`, not recompute. Used by:
   Net worth "Expected each month", Add entry amount prefill (matched by subcategory name),
   Trends planned lines.
-- Overview plan check, Rent and bills row (2026-11-01): the spent side counts only entries whose
+- **The Overview "Plan check" widget was removed** (Devin, 2026-12-21: "remove the plan section at the bottom of
+  overview"). Its matching rule lives on for Add entry and Trends. History of that widget: its Rent and bills row
+  (2026-11-01): the spent side counts only entries whose
   subcategory (then category) matches a Rent and bills item or an active loan by name
   (`lib/plan-match.ts`), and the row lists what it counted. It used to count every Essential
   category, so editing Rent and bills only moved the target and Devin thought it ignored them.
@@ -448,6 +450,10 @@ saved in the browser only.
   the recorded net stays a solid bar and the net with estimates is a dashed outline from the same baseline; the
   figure under the month is the one with estimates, dashed-underlined with "est." under it. Shared state lives in
   `store/estimates.ts`.
+  The Overview shows them too (Devin, 2026-12-21: "show that accuracy on the other pages like overview"): KPI
+  values include counted-in estimates with an "Estimate" tag and "$X entered so far"; the income/expense chart
+  stacks a light outlined estimate block on each bar and the net line goes to the net with estimates (hollow
+  point); the month picker and Spending mix mark them too. Baselines (averages, last year) stay recorded-only.
 - Category icons (2026-11-01, Devin wanted repeated actions quicker to scan): every category gets a PrimeIcons
   icon picked from the words in its name (`lib/category-icons.ts`, tag icon when nothing matches), shown on a tile
   tinted with the category's chart color (`CategoryIcon.vue`). Icons carry the identity, since only the top five
