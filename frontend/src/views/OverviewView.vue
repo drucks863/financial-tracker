@@ -88,7 +88,8 @@ const baseline = computed(() => {
       label: 'vs monthly average'
     }
   }
-  const months = year.value.map((r, i) => (r.count ? i : -1)).filter((i) => i >= 0)
+  // the same months as `current`: any with entries or counted-in estimates
+  const months = year.value.map((r, i) => (r.count || hasEstimates(i) ? i : -1)).filter((i) => i >= 0)
   const prior = sum(lastYear.value.filter((_, i) => months.includes(i)))
   if (!prior.income && !prior.expense) return null
   return { ...prior, net: prior.income - prior.expense, label: `vs same months of ${ui.year - 1}` }

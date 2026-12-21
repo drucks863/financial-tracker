@@ -43,6 +43,16 @@ export function summarize(values: MonthValues): Summary {
   return { count, mean, median: median(nums), stdDev, min, max }
 }
 
+/**
+ * Monthly average for the tiles and the year-over-year chart, on the same months as the Statistics table:
+ * months with data, leaving out `open` (the month that isn't over yet, or -1). If that's the only month with
+ * data, it's used rather than showing nothing.
+ */
+export function finishedMean(values: MonthValues, open: number): number {
+  const done = summarize(values.map((value, month) => (month === open ? null : value)))
+  return done.count ? done.mean : summarize(values).mean
+}
+
 /** Index of the last month with data, or -1. */
 export function lastWithData(values: MonthValues): number {
   for (let month = values.length - 1; month >= 0; month--) if (values[month] !== null) return month

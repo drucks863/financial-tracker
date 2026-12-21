@@ -12,6 +12,8 @@ import {
   lifeAt,
   mortgagePayment,
   socialSecurityFor,
+  spousalFactor,
+  spouseSocialSecurity,
   workingFlowAt,
   neededAt,
   project,
@@ -307,6 +309,35 @@ test('family: the spouse pays their share of the kids and the home while working
   // before the wedding there's no one to share with
   const early = { ...inputs, family: { ...inputs.family, fromAge: 40 } }
   near(workingFlowAt(early, 33, 20_000), 20_000 - 31_000)
+})
+
+test('spousal Social Security is half of your benefit at 67: no credit for waiting, its own cut for claiming early', () => {
+  near(spousalFactor(67), 1, 1e-9)
+  near(spousalFactor(70), 1, 1e-9)
+  near(spousalFactor(62), 0.65, 1e-9)
+  near(spousalFactor(64), 1 - 36 * (25 / 3600), 1e-9)
+  const fullAge = estimateSocialSecurity(80_000, 65, 67)
+  const low = { ...base, salary: 80_000, socialSecurity: null, family: { ...family, spouseSalary: 5_000, kidsAtAge: [] } }
+  // claiming at 70 you get 124%, the spouse still half of your age-67 amount
+  near(spouseSocialSecurity({ ...low, socialSecurityAge: 70 }, 65), Math.max(estimateSocialSecurity(5_000, 65, 70), fullAge / 2))
+  near(spouseSocialSecurity({ ...low, socialSecurityAge: 62 }, 65), Math.max(estimateSocialSecurity(5_000, 65, 62), (fullAge / 2) * 0.65))
+  // an entered benefit is taken as claimed at your claiming age
+  near(spouseSocialSecurity({ ...low, socialSecurity: 31_000, socialSecurityAge: 70 }, 65), Math.max(estimateSocialSecurity(5_000, 65, 70), 31_000 / 1.24 / 2))
+})
+
+test('a spouse covering more than the year costs never makes Social Security negative', () => {
+  const inputs: RetirementInputs = {
+    ...base,
+    retirementSpending: 0,
+    socialSecurity: 30_000,
+    socialSecurityAge: 62,
+    family: { ...family, fromAge: 30, retiredSpending: 0, kidsAtAge: [60], childYearly: 20_000, childcareYearly: 0, spouseCostShare: 1, spouseRetireAge: 70 },
+    home: { ...home, atAge: 40, price: 300_000, rentYearly: 40_000 }
+  }
+  const year = budgetAt(inputs, 63, 30_000, 62)
+  assert.ok(year.socialSecurity >= 0)
+  assert.ok(year.spousePays <= year.spending)
+  assert.ok(year.withdrawal >= 0)
 })
 
 /* ---------- getting at the money, flexible spending, later-life costs ---------- */

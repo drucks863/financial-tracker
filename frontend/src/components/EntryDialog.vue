@@ -107,21 +107,23 @@ function useDescription(event: AutoCompleteOptionSelectEvent): void {
 const subOptions = computed(() => findCategory(form.type, form.category)?.subcategories || [])
 
 // Suggested amount from the financial profile for the picked category: paycheck take-home for wage income,
-// your share for a rent or bill item, or a loan payment. Matched by name.
+// your share for a rent or bill item, or a loan payment. Matched by name. Rounded to cents, since the field
+// shows two decimals but keeps whatever it's given.
+const cents = (v: number): number => Math.round(v * 100) / 100
 const suggestion = computed<{ amount: number; label: string } | null>(() => {
   const n = planned.value
   const sub = norm(form.subcategory)
   const cat = norm(form.category)
   if (form.type === 'income') {
-    if ((sub.includes('paycheck') || cat.includes('wage')) && n.paycheck.takeHome > 0) return { amount: n.paycheck.takeHome, label: 'take-home per paycheck' }
+    if ((sub.includes('paycheck') || cat.includes('wage')) && n.paycheck.takeHome > 0) return { amount: cents(n.paycheck.takeHome), label: 'take-home per paycheck' }
     return null
   }
   for (const l of n.loans) {
     const name = norm(l.loan.name)
-    if (l.balance > 0 && (sameName(sub, name) || (name.includes('mortgage') && cat.includes('mortgage') && sub.includes('mortgage')))) return { amount: l.payment, label: `${l.loan.name} payment` }
+    if (l.balance > 0 && (sameName(sub, name) || (name.includes('mortgage') && cat.includes('mortgage') && sub.includes('mortgage')))) return { amount: cents(l.payment), label: `${l.loan.name} payment` }
   }
   for (const h of n.housing) {
-    if (sameName(sub, norm(h.name)) && h.mine > 0) return { amount: Math.round(h.mine * 100) / 100, label: `your share of ${h.name.toLowerCase()}` }
+    if (sameName(sub, norm(h.name)) && h.mine > 0) return { amount: cents(h.mine), label: `your share of ${h.name.toLowerCase()}` }
   }
   return null
 })
@@ -206,7 +208,7 @@ function save(another = false): void {
     category: form.category,
     subcategory: form.subcategory,
     description: form.description.trim(),
-    amount: form.amount
+    amount: cents(form.amount)
   })
   toast.add({ severity: 'success', summary: form.id ? 'Entry updated' : 'Entry added', detail: `${saved.subcategory} · ${money2(saved.amount)}`, life: 2200 })
   // jump the month strip to where the entry landed

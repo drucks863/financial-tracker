@@ -1,7 +1,7 @@
 // Run with `npm test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { categoryChanges, changeShare, linearTrend, median, rollingAverage, runningTotal, summarize } from '../src/lib/trend-stats.ts'
+import { categoryChanges, changeShare, finishedMean, linearTrend, median, rollingAverage, runningTotal, summarize } from '../src/lib/trend-stats.ts'
 
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≈ ${expected}`)
 
@@ -61,4 +61,13 @@ test('change share', () => {
   assert.equal(changeShare(110, 100), 0.1)
   assert.equal(changeShare(-50, -100), 0.5)
   assert.equal(changeShare(10, 0), null)
+})
+
+test('finished mean leaves out the open month and empty months, unless the open month is all there is', () => {
+  // Jan 3000, Feb 0 (income only), Mar 4000, Apr open at 500, rest empty
+  const expenses = [3000, 0, 4000, 500, null, null, null, null, null, null, null, null]
+  assert.equal(finishedMean(expenses, 3), 7000 / 3)
+  assert.equal(finishedMean(expenses, -1), 7500 / 4)
+  assert.equal(finishedMean([800, null, null, null, null, null, null, null, null, null, null, null], 0), 800)
+  assert.equal(finishedMean(Array(12).fill(null), 0), 0)
 })
