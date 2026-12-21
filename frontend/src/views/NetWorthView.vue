@@ -57,9 +57,10 @@ const shown = computed(() => {
 // Chart picker. "Trend" draws only the net worth line on an axis fitted to it, so gradual change is
 // visible; "Breakdown" is the stacked view from zero; the rest look at the month-to-month changes.
 // Green is always up and red down. The choice is remembered in this browser.
-type ChartView = 'trend' | 'change' | 'waterfall' | 'split' | 'groups' | 'breakdown' | 'yoy'
+type ChartView = 'trend' | 'bars' | 'change' | 'waterfall' | 'split' | 'groups' | 'breakdown' | 'yoy'
 const VIEWS: { label: string; value: ChartView; note: string }[] = [
   { label: 'Trend line', value: 'trend', note: 'Axis fitted to your net worth; tap a month for the breakdown' },
+  { label: 'Bar chart', value: 'bars', note: 'Net worth at each month end, from zero' },
   { label: 'Monthly change', value: 'change', note: 'How much net worth went up or down each month' },
   { label: 'Waterfall', value: 'waterfall', note: 'From the first month shown, step by step to the latest' },
   { label: 'Saved vs market', value: 'split', note: 'What you put in each month (from your profile) vs what the market did' },
@@ -112,6 +113,7 @@ const chart = computed<ChartBuilder>(() => {
   const hasDebt = pts.some((p) => p.debt > 0)
   const offset = hasDebt ? 2 : 1 // datasets before the group layers
   const v = shownView.value
+  if (v === 'bars') return barsChart.value
   if (v === 'change') return changeChart.value
   if (v === 'waterfall') return waterfallChart.value
   if (v === 'split') return splitChart.value
@@ -232,6 +234,22 @@ const chart = computed<ChartBuilder>(() => {
 
 const upDown = (values: number[], dark: boolean) => values.map((v) => (v >= 0 ? good(dark) : bad(dark)))
 const signedLabel = (ctx: TooltipItem<'bar'>) => ` ${ctx.dataset.label}: ${signedMoney(ctx.parsed.y)}`
+
+// Bar chart: net worth itself, one bar per month from zero. The first bar shown has no month before it
+// in view, so it compares with the month before that when there is one.
+const barsChart = computed<ChartBuilder>(() => {
+  const pts = shown.value
+  const before = all.value[all.value.length - pts.length - 1]
+  const rose = pts.map((p, i) => p.total - (i ? pts[i - 1].total : before?.total ?? p.total))
+  return (dark) => ({
+    type: 'bar',
+    data: {
+      labels: pts.map((p) => shortDate(p.date)),
+      datasets: [{ label: 'Net worth', data: pts.map((p) => p.total), backgroundColor: upDown(rose, dark), borderRadius: 3, borderSkipped: 'start' as const }]
+    },
+    options: { scales: { y: { beginAtZero: true } } }
+  })
+})
 
 // Monthly change: green and red bars, with a 3-month average to show the run rate.
 const changeChart = computed<ChartBuilder>(() => {
@@ -603,7 +621,11 @@ const isMobile = () => window.matchMedia('(max-width: 640px)').matches
         </div>
       </div>
       <BaseChart :build="chart" height="300px" :label="`Net worth history: ${VIEWS.find((v) => v.value === shownView)?.label}`" />
-      <div v-if="shownView === 'change'" class="legend">
+      <div v-if="shownView === 'bars'" class="legend">
+        <span><i class="swatch" style="background: var(--good)"></i>Up from the month before</span>
+        <span><i class="swatch" style="background: var(--bad)"></i>Down from the month before</span>
+      </div>
+      <div v-else-if="shownView === 'change'" class="legend">
         <span><i class="swatch" style="background: var(--good)"></i>Went up</span>
         <span><i class="swatch" style="background: var(--bad)"></i>Went down</span>
         <span><i class="swatch line" style="background: var(--ink)"></i>3-month average</span>
