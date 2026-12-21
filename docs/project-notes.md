@@ -330,7 +330,9 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   (`workingFlowAt`), once retired they're budget lines (`YearBudget.family`, `.home`).
   - **Family**: married-at age (default age + 2); spouse salary (default $62,000, BLS median full-time) and saving
     rate (10%), growing with the same raises; spouse retires with you; spouse Social Security = their own estimate
-    or half of yours, whichever is more; health insurance before 65 doubles; extra retirement spending for two
+    or the spousal benefit, whichever is more (half of your benefit at 67, with no credit for waiting and its own
+    early cut, `spousalFactor`, 0.65 at 62; before 2026-12-21 it was half of yours after the delay credit, ~12% high
+    at 70); health insurance before 65 doubles; extra retirement spending for two
     (default half your spending target, "a couple spends ~1.5×"). Kids: count (2), first at age + 3, 2 years apart;
     $1,500/mo each until 18 (USDA middle-income married couple, ~$233,610 to 17 in 2015 dollars ≈ $18,000/yr today)
     plus child care $850/mo each from birth to 5 since both parents work (Child Care Aware 2024 average ~$13,000/yr,

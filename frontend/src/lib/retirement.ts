@@ -228,6 +228,16 @@ export function claimFactor(claimAge: number): number {
 }
 
 /**
+ * Share of the spousal benefit (half of the worker's full-age benefit) when the spouse claims at `claimAge`.
+ * Claiming early cuts it by 25/36 of 1% a month for the first 36 months and 5/12 of 1% after; there's no
+ * credit for waiting past 67 (SSA). 0.65 at 62.
+ */
+export function spousalFactor(claimAge: number): number {
+  const early = Math.round((SOCIAL_SECURITY_2026.fullAge - Math.min(SOCIAL_SECURITY_2026.fullAge, Math.max(62, claimAge))) * 12)
+  return 1 - Math.min(36, early) * (25 / 36 / 100) - Math.max(0, early - 36) * (5 / 12 / 100)
+}
+
+/**
  * Rough Social Security a year, today's dollars: today's salary for every year worked from 22 until
  * retiring (the best 35 count, zeros fill the rest), through the 2026 benefit formula, adjusted for
  * the claiming age. Your real estimate is on ssa.gov; this assumes a steady career at today's pay.
@@ -249,12 +259,14 @@ export const ownSocialSecurity = (inputs: RetirementInputs, retireAge: number): 
 
 /**
  * The spouse's Social Security a year: their own estimate (same ages and claiming age as you), or the
- * spousal benefit of half of yours if that's more. 0 without a family.
+ * spousal benefit if that's more. 0 without a family. The spousal benefit is half of your benefit at 67
+ * (not half of what you get after waiting), cut by `spousalFactor` when claimed early.
  */
 export function spouseSocialSecurity(inputs: RetirementInputs, retireAge: number): number {
   if (!inputs.family) return 0
   const own = estimateSocialSecurity(inputs.family.spouseSalary, spouseRetireAge(inputs, retireAge), inputs.socialSecurityAge)
-  return Math.max(own, ownSocialSecurity(inputs, retireAge) / 2)
+  const yoursAtFullAge = ownSocialSecurity(inputs, retireAge) / claimFactor(inputs.socialSecurityAge)
+  return Math.max(own, (yoursAtFullAge / 2) * spousalFactor(inputs.socialSecurityAge))
 }
 
 /** Social Security a year for the household (you, plus a spouse when there's a family). */
@@ -389,9 +401,10 @@ export function budgetAt(inputs: RetirementInputs, age: number, socialSecurity: 
   // owning can't take spending below zero
   const home = Math.max(homeChange(life) + life.purchase, -(target + loanChange + healthcare + family))
   const spending = target + loanChange + healthcare + family + home
-  const spousePays = spouseShareAt(inputs, age, retireAge) * sharedCosts(life)
+  // the spouse's share can't pay for more than the year's spending (rent you no longer pay may already cover it)
+  const spousePays = Math.min(Math.max(0, spending), spouseShareAt(inputs, age, retireAge) * sharedCosts(life))
   const cutFactor = age >= (inputs.socialSecurityCutAge ?? Infinity) ? 1 - Math.min(1, Math.max(0, inputs.socialSecurityCut ?? 0)) : 1
-  const fromSocialSecurity = age >= inputs.socialSecurityAge ? Math.min(spending - spousePays, Math.max(0, socialSecurity) * cutFactor) : 0
+  const fromSocialSecurity = age >= inputs.socialSecurityAge ? Math.max(0, Math.min(spending - spousePays, Math.max(0, socialSecurity) * cutFactor)) : 0
   const partTime = age < (inputs.partTimeUntilAge ?? 0) ? Math.min(Math.max(0, inputs.partTimeYearly ?? 0), Math.max(0, spending - spousePays - fromSocialSecurity)) : 0
   const need = spending - spousePays - fromSocialSecurity - partTime
   const taxRate = Math.min(0.9, Math.max(0, inputs.withdrawalTax))

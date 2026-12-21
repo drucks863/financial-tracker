@@ -9,7 +9,7 @@ import { planned, normName as norm } from '../store/plan'
 import { planItemsForCategory } from '../lib/plan-match'
 import { money, signedMoney, pct, MONTHS, MONTHS_LONG, localYm } from '../lib/format'
 import { series, otherColor, ROLE, categorySeries, CATEGORY_COLOR_COUNT, good, bad } from '../lib/chart-colors'
-import { summarize, linearTrend, rollingAverage, runningTotal, categoryChanges, changeShare, lastWithData, type MonthValues } from '../lib/trend-stats'
+import { summarize, finishedMean, linearTrend, rollingAverage, runningTotal, categoryChanges, changeShare, lastWithData, type MonthValues } from '../lib/trend-stats'
 import { isDark } from '../lib/theme-mode'
 import type { ChartBuilder } from '../lib/chart-types'
 import type { EntryType } from '../types'
@@ -18,15 +18,20 @@ const years = computed(() => yearsAvailable().map((y) => ({ label: String(y), va
 const rows = computed(() => monthTotals(ui.year))
 const active = computed(() => rows.value.filter((r) => r.income || r.expense))
 
+// The average tiles use the same months as the Statistics table (months with anything entered, leaving out the
+// one that isn't over yet), so the two never disagree. Before 2026-12-21 the tiles skipped $0 months one field at
+// a time and counted the open month.
 const stats = computed(() => {
   const r = rows.value
   const income = r.reduce((a, x) => a + x.income, 0)
   const expense = r.reduce((a, x) => a + x.expense, 0)
+  const m = monthly.value
+  const avg = (values: MonthValues) => finishedMean(values, openMonth.value)
   return {
-    avgIncome: avgNonZero(r.map((x) => x.income)),
-    avgExpense: avgNonZero(r.map((x) => x.expense)),
-    avgDiscretionary: avgNonZero(r.map((x) => x.discretionary)),
-    avgNet: avgNonZero(r.filter((x) => x.income).map((x) => x.net)),
+    avgIncome: avg(m.income),
+    avgExpense: avg(m.expense),
+    avgDiscretionary: avg(r.map((x, i) => (m.has[i] ? x.discretionary : null))),
+    avgNet: avg(m.net),
     income,
     expense,
     net: income - expense,
@@ -214,7 +219,10 @@ const yoy = computed(() => {
   const ys = yearsAvailable().sort((a, b) => a - b)
   const data = ys.map((y) => {
     const r = monthTotals(y)
-    return { y, income: avgNonZero(r.map((x) => x.income)), expense: avgNonZero(r.map((x) => x.expense)) }
+    const has = r.map((x) => Boolean(x.income || x.expense))
+    const open = y === +localYm().slice(0, 4) ? +localYm().slice(5, 7) - 1 : -1
+    const avg = (value: (x: (typeof r)[number]) => number) => finishedMean(r.map((x, i) => (has[i] ? value(x) : null)), open)
+    return { y, income: avg((x) => x.income), expense: avg((x) => x.expense) }
   })
   return {
     count: ys.length,
@@ -510,7 +518,7 @@ const changes = computed(() => {
     <header class="page-head">
       <div>
         <h1>Trends</h1>
-        <p class="muted">Monthly and yearly averages. Averages skip months with nothing entered, like the sheet does.</p>
+        <p class="muted">Monthly and yearly averages. Averages skip months with nothing entered, like the sheet does, and this month until it’s over.</p>
       </div>
       <Select v-model="ui.year" :options="years" option-label="label" option-value="value" aria-label="Year" />
     </header>
