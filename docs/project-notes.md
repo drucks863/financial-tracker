@@ -241,11 +241,8 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   the page and the avatar shows initials.
 - The profile is tabbed: Budget setup (the plan; was "Pay & bills"), Categories, Subscriptions, Import & export
   (also the prototype reset). There is no separate Data page; `#data` links open Import & export.
-- Fields other screens read carry a small link marker (`components/UsedBy.vue`); hover or tap
-  lists where they're used. The lists live in `USES` in PlanView; keep them in step when a
-  screen starts or stops reading a profile value. The marker is a `span role="button"`, not a
-  `<button>`: it sits inside field labels, and a label forwards taps on its text (or on a Select)
-  to its first labelable child, which made "Paid" open the popover instead of the dropdown.
+- The profile used to mark fields other screens read with a small 🔗 link marker (`UsedBy.vue`). Devin
+  asked to remove them (2026-12-21); field descriptions say in plain words where a value is used.
 
 - The app does the math. Inputs: yearly salary, pay frequency (weekly, every two weeks, twice
   a month, monthly), effective tax rate, your 401k % and company 401k %, other paycheck
@@ -273,14 +270,18 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
   this value kept conservative; there's no live price lookup, he updates it himself.
 - Debt accounts typed into snapshots count as owed whichever sign is entered.
 
-## Plan pages: what-if simulators (started 2026-11-01)
+## Simulators: what-if pages (started 2026-11-01)
 
 - Devin wants "playground" pages that start from his real numbers and let him tweak them without changing
   anything saved. First one: **Retirement** (`#retirement`). Home budgeting is next on the todo list.
 - **Nav**: real-data pages (Overview, Cash flow, Net worth, Trends) first; the simulators sit under a dashed
-  divider labelled "Plan · what-if" on desktop. Phones get one **Plan** tab (sliders icon) after a dashed divider,
-  opening the first simulator; once there are several, `SimulatorShell` shows links between them. Simulator pages
-  carry a dashed "Plan · what-if" pill and dashed input panels, so scratch numbers never look like saved ones.
+  plain dashed divider on desktop. Phones get one **Retire** tab after a dashed divider, opening the first
+  simulator; once there are several, `SimulatorShell` shows links between them. Input panels are dashed, so
+  scratch numbers never look like saved ones.
+- **No "plan" wording on these pages** (Devin, 2026-12-21): no "Plan" nav label, kicker or field names. The
+  Retirement page was simplified the same day: only You and Saving start open, Family, Home, Markets and
+  In retirement fold away with a status ("Left out", "2 changed"), the spending target sits under You, and
+  field hints show only while the field has focus.
 - **Plumbing** (reuse it for the next simulator):
   - `lib/simulators.ts`: the list (id, label, icon, blurb). Map the view in `App.vue` (`SIMULATOR_VIEWS`).
   - `store/real-figures.ts`: `realFigures`, read-only real numbers in one place: age (from the profile's birth
@@ -291,7 +292,7 @@ PUT is an upsert by the client's id, so the UI can save optimistically with ids 
     Plain numbers only, so nothing can write back into the store. Overrides are saved in this browser only
     (localStorage `financial-tracker.scenario.<key>`), never sent to the server. Setting a field back to the real
     value (or its "Reset" link) drops the override; "Reset to my numbers" clears them all.
-  - `components/SimulatorShell.vue` (header, "changed here, profile not touched" note, "Reset to my numbers" there and in a bar that sticks above the tab bar while anything is changed,
+  - `components/SimulatorShell.vue` (header with a "never touches your profile" line, and a "Reset to my numbers" bar that sticks above the tab bar while anything is changed,
     added 2026-11-01 because Devin couldn't find the way back) and
     `components/SimField.vue` (an input with where its value came from, a dot when changed, "Reset" to go back).
 - **Retirement math** (`lib/retirement.ts`, tested in `tests/retirement.test.ts`), made "realistic" at Devin's ask
@@ -425,6 +426,11 @@ saved in the browser only.
   when a real category is called Other). Ranked all-time until 2026-11-01, which pushed a year's big categories
   into Other once older years were imported. Trends lists what's in Other under the chart, and its tooltip
   breaks the Other bar down by category (Devin asked why Other was so big).
+- Trends analyst section (Devin asked for "more statistics and data analyst charts", 2026-12-21). The math is in
+  `lib/trend-stats.ts` (tested): months with nothing entered are null and skipped, like the averages. Typical
+  swing is the standard deviation; trend is a least-squares line, shown per month. "vs last year" compares the
+  same months of the year before, so a part year is fair. Up/down chart colors are `good`/`bad` in
+  `lib/chart-colors.ts`, matching `--good`/`--bad`.
 - Category icons (2026-11-01, Devin wanted repeated actions quicker to scan): every category gets a PrimeIcons
   icon picked from the words in its name (`lib/category-icons.ts`, tag icon when nothing matches), shown on a tile
   tinted with the category's chart color (`CategoryIcon.vue`). Icons carry the identity, since only the top five
@@ -441,7 +447,7 @@ saved in the browser only.
 - Dragging a finger sideways across any chart moves the tooltip along (Devin, 2026-11-02). The canvas has
   `touch-action: pan-y`, so up/down swipes still scroll the page; BaseChart's own pointer handlers scrub once a
   drag is clearly sideways (6px), and lifting the finger leaves the tooltip up like a tap.
-- Popovers (profile link markers, the Overview period picker) close when the page or a scroll area around
+- Popovers (the Overview period picker) close when the page or a scroll area around
   their anchor scrolls (`useCloseOnScroll` in `lib/close-on-scroll.ts`); PrimeVue's Popover otherwise stays
   put and floats over the page. Scrolling inside the popover or a dropdown it opened doesn't close it.
 

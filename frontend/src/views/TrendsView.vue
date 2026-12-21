@@ -8,7 +8,8 @@ import { monthTotals, avgNonZero, yearGrid, yearsAvailable, categoriesOf, findCa
 import { planned, normName as norm } from '../store/plan'
 import { planItemsForCategory } from '../lib/plan-match'
 import { money, signedMoney, pct, MONTHS } from '../lib/format'
-import { series, otherColor, ROLE, categorySeries, CATEGORY_COLOR_COUNT } from '../lib/chart-colors'
+import { series, otherColor, ROLE, categorySeries, CATEGORY_COLOR_COUNT, good, bad } from '../lib/chart-colors'
+import { summarize, linearTrend, rollingAverage, runningTotal, categoryChanges, changeShare, lastWithData, type MonthValues } from '../lib/trend-stats'
 import { isDark } from '../lib/theme-mode'
 import type { ChartBuilder } from '../lib/chart-types'
 import type { EntryType } from '../types'
@@ -229,6 +230,269 @@ const yoy = computed(() => {
     })) satisfies ChartBuilder
   }
 })
+
+/* ---- statistics ---- */
+// Each figure month by month, null where nothing was entered, so the stats skip empty months like the averages do.
+const monthly = computed(() => {
+  const r = rows.value
+  const has = r.map((x) => Boolean(x.income || x.expense))
+  const pick = (value: (x: (typeof r)[number]) => number): MonthValues => r.map((x, m) => (has[m] ? value(x) : null))
+  return {
+    has,
+    income: pick((x) => x.income),
+    expense: pick((x) => x.expense),
+    net: pick((x) => x.income - x.expense),
+    rate: r.map((x, m) => (has[m] && x.income ? (x.income - x.expense) / x.income : null))
+  }
+})
+const statRows = computed(() =>
+  [
+    { label: 'Income', values: monthly.value.income, upIsGood: true, color: 'var(--series-income)', signed: false },
+    { label: 'Expenses', values: monthly.value.expense, upIsGood: false, color: 'var(--series-expense)', signed: false },
+    { label: 'Left over', values: monthly.value.net, upIsGood: true, color: '', signed: true }
+  ].map((row) => ({ ...row, summary: summarize(row.values), slope: linearTrend(row.values)?.slope ?? null }))
+)
+/** pos/neg class for a change, given whether up is good; nothing for changes under a dollar. */
+const tone = (change: number | null, upIsGood: boolean) => (change === null || Math.abs(change) < 1 ? '' : change > 0 === upIsGood ? 'pos' : 'neg')
+const spendTrend = computed(() => statRows.value[1].slope)
+
+// The same months last year, for a fair comparison partway through a year.
+const lastYear = computed(() => {
+  const year = ui.year - 1
+  if (!yearsAvailable().includes(year)) return null
+  const months = monthly.value.has.flatMap((has, m) => (has ? [m] : []))
+  if (!months.length) return null
+  const before = monthTotals(year)
+  const sum = (list: { income: number; expense: number }[], key: 'income' | 'expense') => months.reduce((a, m) => a + list[m][key], 0)
+  const now = { income: sum(rows.value, 'income'), expense: sum(rows.value, 'expense') }
+  const then = { income: sum(before, 'income'), expense: sum(before, 'expense') }
+  if (!then.income && !then.expense) return null
+  const byCategory = (y: number) =>
+    Object.fromEntries(Object.entries(yearGrid('expense', y)).map(([name, row]) => [name, months.reduce((a, m) => a + row.months[m], 0)]))
+  const range = months.length === 12 ? 'Full year' : months.length === 1 ? MONTHS[months[0]] : `${MONTHS[months[0]]}–${MONTHS[months.at(-1)!]}`
+  return {
+    year,
+    range,
+    rows: [
+      { label: 'Income', now: now.income, then: then.income, upIsGood: true },
+      { label: 'Expenses', now: now.expense, then: then.expense, upIsGood: false },
+      { label: 'Left over', now: now.income - now.expense, then: then.income - then.expense, upIsGood: true }
+    ],
+    categories: categoryChanges(byCategory(ui.year), byCategory(year)),
+    previousExpense: before.map((x) => x.expense)
+  }
+})
+
+const signedTick = (value: number): string => {
+  const a = Math.abs(value)
+  const text = a >= 1000 ? `$${(a / 1000).toFixed(a % 1000 === 0 ? 0 : 1)}k` : `$${a}`
+  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : text
+}
+
+/* ---- left over and savings rate ---- */
+const leftOverChart = computed<ChartBuilder>(() => {
+  const { net, rate } = monthly.value
+  return (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels: MONTHS,
+      datasets: [
+        {
+          type: 'line' as const,
+          label: 'Savings rate',
+          // drawn within ±100% so one thin month doesn't flatten the rest; the tooltip shows the real figure
+          data: rate.map((v) => (v === null ? null : Math.max(-1, Math.min(1, v)) * 100)),
+          yAxisID: 'y1',
+          borderColor: c.ink2,
+          backgroundColor: c.ink2,
+          borderWidth: 1.5,
+          pointRadius: 2.5,
+          tension: 0.25,
+          spanGaps: true,
+          order: 0
+        },
+        {
+          label: 'Left over',
+          data: net,
+          backgroundColor: net.map((v) => ((v ?? 0) >= 0 ? good(dark) : bad(dark))),
+          borderRadius: 4,
+          borderSkipped: 'start',
+          categoryPercentage: 0.7,
+          barPercentage: 0.9,
+          order: 1
+        }
+      ]
+    },
+    options: {
+      scales: {
+        y1: {
+          position: 'right',
+          grid: { display: false },
+          border: { display: false },
+          ticks: { color: c.muted, font: { size: 11 }, maxTicksLimit: 5, callback: (v) => `${v}%` }
+        }
+      },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: (ctx) => (ctx.datasetIndex === 0 ? ` Savings rate: ${pct(rate[ctx.dataIndex])}` : ` Left over: ${signedMoney(ctx.parsed.y ?? 0)}`)
+          }
+        }
+      }
+    }
+  })
+})
+
+/* ---- spending with a rolling average and trend line ---- */
+const spendingChart = computed<ChartBuilder>(() => {
+  const { expense } = monthly.value
+  const smooth = rollingAverage(expense, 3)
+  const fit = linearTrend(expense)
+  const first = expense.findIndex((v) => v !== null)
+  const last = lastWithData(expense)
+  const line = MONTHS.map((_, m) => (fit && m >= first && m <= last ? fit.intercept + fit.slope * m : null))
+  return (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels: MONTHS,
+      datasets: [
+        { type: 'line' as const, label: '3-month average', data: smooth, borderColor: c.ink, backgroundColor: c.ink, borderWidth: 2, pointRadius: 0, tension: 0.3, spanGaps: true, order: 0 },
+        ...(fit
+          ? [{ type: 'line' as const, label: 'Trend', data: line, borderColor: c.muted, backgroundColor: c.muted, borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, spanGaps: true, order: 0 }]
+          : []),
+        {
+          label: 'Spending',
+          data: expense,
+          backgroundColor: series(ROLE.expense, dark) + (dark ? 'b3' : 'cc'),
+          borderRadius: 4,
+          borderSkipped: 'start',
+          categoryPercentage: 0.7,
+          barPercentage: 0.9,
+          order: 1
+        }
+      ]
+    }
+  })
+})
+
+/* ---- running totals through the year ---- */
+const runningChart = computed<ChartBuilder>(() => {
+  const income = runningTotal(monthly.value.income)
+  const expense = runningTotal(monthly.value.expense)
+  const previous = lastYear.value ? runningTotal(lastYear.value.previousExpense.map((v) => v || null)) : null
+  const previousLabel = `${ui.year - 1} spending`
+  return (dark, c) => ({
+    type: 'line',
+    data: {
+      labels: MONTHS,
+      datasets: [
+        { label: 'Income so far', data: income, borderColor: series(ROLE.income, dark), backgroundColor: series(ROLE.income, dark), borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.2 },
+        { label: 'Spending so far', data: expense, borderColor: series(ROLE.expense, dark), backgroundColor: series(ROLE.expense, dark), borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.2 },
+        ...(previous
+          ? [{ label: previousLabel, data: previous, borderColor: c.muted, backgroundColor: c.muted, borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.2 }]
+          : [])
+      ]
+    },
+    options: { scales: { y: { beginAtZero: true } } }
+  })
+})
+
+/* ---- share of spending by category ---- */
+const share = computed(() => {
+  const grid = yearGrid('expense', ui.year)
+  const totals = Object.entries(grid)
+    .map(([name, row]) => ({ name, total: row.months.reduce((a, b) => a + b, 0) }))
+    .filter((row) => row.total > 0.004)
+    .sort((a, b) => b.total - a.total)
+  const all = totals.reduce((a, row) => a + row.total, 0)
+  const list = totals.slice(0, 10)
+  const labels = list.map((row) => `${row.name} · ${pct(all ? row.total / all : 0)}`)
+  const build: ChartBuilder = (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Spent',
+          data: list.map((row) => row.total),
+          backgroundColor: list.map((row) => categoryColor(row.name, dark)),
+          borderRadius: 4,
+          borderSkipped: 'start',
+          categoryPercentage: 0.8,
+          barPercentage: 0.85
+        }
+      ]
+    },
+    options: {
+      indexAxis: 'y',
+      interaction: { mode: 'index', axis: 'y', intersect: false },
+      scales: {
+        x: { grid: { display: true, color: c.grid }, border: { display: false }, ticks: { maxTicksLimit: 5, callback: (v) => signedTick(Number(v)).replace('+', '') } },
+        y: { grid: { display: false }, border: { color: c.axis }, ticks: { autoSkip: false, callback: (v) => labels[Number(v)] ?? '' } }
+      },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            title: (items) => list[items[0]?.dataIndex ?? 0]?.name ?? '',
+            label: (ctx) => {
+              const row = list[ctx.dataIndex]
+              return [` ${money(row.total)} this year, ${pct(all ? row.total / all : 0)} of spending`, ` ${money(row.total / Math.max(1, stats.value.months))} a month on average`]
+            }
+          }
+        }
+      }
+    }
+  })
+  return { list, build, height: `${Math.max(120, list.length * 30 + 36)}px`, more: totals.length - list.length }
+})
+const categoryView = ref<'share' | 'change'>('share')
+const categoryViews = computed(() => [
+  { label: 'Share', value: 'share' },
+  { label: `vs ${ui.year - 1}`, value: 'change' }
+])
+
+/* ---- biggest category moves vs last year ---- */
+const changes = computed(() => {
+  const list = (lastYear.value?.categories ?? []).filter((row) => Math.abs(row.change) >= 1).slice(0, 8)
+  const range = lastYear.value?.range ?? ''
+  const build: ChartBuilder = (dark, c) => ({
+    type: 'bar',
+    data: {
+      labels: list.map((row) => row.name),
+      datasets: [
+        {
+          label: 'Change',
+          data: list.map((row) => row.change),
+          backgroundColor: list.map((row) => (row.change <= 0 ? good(dark) : bad(dark))),
+          borderRadius: 4,
+          borderSkipped: false,
+          categoryPercentage: 0.8,
+          barPercentage: 0.85
+        }
+      ]
+    },
+    options: {
+      indexAxis: 'y',
+      interaction: { mode: 'index', axis: 'y', intersect: false },
+      scales: {
+        x: { grid: { display: true, color: c.grid }, border: { display: false }, ticks: { maxTicksLimit: 5, callback: (v) => signedTick(Number(v)) } },
+        y: { grid: { display: false }, border: { color: c.axis }, ticks: { autoSkip: false, callback: (v) => list[Number(v)]?.name ?? '' } }
+      },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const row = list[ctx.dataIndex]
+              const share = changeShare(row.current, row.previous)
+              return [` ${signedMoney(row.change)}${share === null ? '' : ` (${share > 0 ? '+' : ''}${pct(share)})`}`, ` ${range}: ${money(row.current)}, was ${money(row.previous)}`]
+            }
+          }
+        }
+      }
+    }
+  })
+  return { list, build, height: `${Math.max(120, list.length * 30 + 36)}px` }
+})
 </script>
 
 <template>
@@ -270,6 +534,69 @@ const yoy = computed(() => {
           <dd class="sub muted">over {{ stats.months }} months</dd>
         </div>
       </dl>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Statistics, {{ ui.year }}</h2>
+          <p class="muted">
+            Over the {{ stats.months }} {{ stats.months === 1 ? 'month' : 'months' }} with entries. Typical swing is how far a usual month lands from the average (standard deviation). Trend is the
+            straight line that best fits the months, as a change per month.
+          </p>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="stats-table">
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Figure</span></th>
+              <th scope="col">Average</th>
+              <th scope="col">Median</th>
+              <th scope="col">Lowest month</th>
+              <th scope="col">Highest month</th>
+              <th scope="col">Typical swing</th>
+              <th scope="col">Trend</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in statRows" :key="row.label">
+              <th scope="row">
+                <i v-if="row.color" class="swatch tile-swatch" :style="{ background: row.color }" aria-hidden="true"></i>{{ row.label }}
+              </th>
+              <td class="num" :class="row.signed ? (row.summary.mean >= 0 ? 'pos' : 'neg') : ''">{{ row.signed ? signedMoney(row.summary.mean) : money(row.summary.mean) }}</td>
+              <td class="num">{{ row.signed ? signedMoney(row.summary.median) : money(row.summary.median) }}</td>
+              <td class="num">
+                <template v-if="row.summary.min">{{ row.signed ? signedMoney(row.summary.min.value) : money(row.summary.min.value) }} <span class="muted">{{ MONTHS[row.summary.min.month] }}</span></template>
+                <template v-else>—</template>
+              </td>
+              <td class="num">
+                <template v-if="row.summary.max">{{ row.signed ? signedMoney(row.summary.max.value) : money(row.summary.max.value) }} <span class="muted">{{ MONTHS[row.summary.max.month] }}</span></template>
+                <template v-else>—</template>
+              </td>
+              <td class="num">±{{ money(row.summary.stdDev) }}</td>
+              <td class="num" :class="tone(row.slope, row.upIsGood)">{{ row.slope === null ? '—' : Math.abs(row.slope) < 0.5 ? 'Flat' : `${signedMoney(row.slope)}/mo` }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <template v-if="lastYear">
+        <h3 class="compare-title">{{ lastYear.range }} {{ ui.year }} vs the same months of {{ lastYear.year }}</h3>
+        <dl class="tiles compare">
+          <div v-for="row in lastYear.rows" :key="row.label">
+            <dt>{{ row.label }}</dt>
+            <dd class="num">{{ row.label === 'Left over' ? signedMoney(row.now) : money(row.now) }}</dd>
+            <dd class="sub" :class="tone(row.now - row.then, row.upIsGood)">
+              {{ signedMoney(row.now - row.then) }}<template v-if="row.label !== 'Left over' && changeShare(row.now, row.then) !== null"> ({{ pct(Math.abs(changeShare(row.now, row.then)!)) }} {{ row.now >= row.then ? 'more' : 'less' }})</template>
+            </dd>
+          </div>
+          <div v-if="lastYear.categories.length">
+            <dt>Biggest move</dt>
+            <dd class="num">{{ lastYear.categories[0].name }}</dd>
+            <dd class="sub" :class="tone(lastYear.categories[0].change, false)">{{ signedMoney(lastYear.categories[0].change) }} spent</dd>
+          </div>
+        </dl>
+      </template>
     </section>
 
     <div class="grid-2">
@@ -333,6 +660,78 @@ const yoy = computed(() => {
           <span><i class="swatch" style="background: var(--series-expense)"></i>Avg monthly expenses</span>
         </div>
         <p v-if="yoy.count < 2" class="hint muted">Only {{ ui.year }} is loaded. Import your Cash Flow ’22 to ’25 workbooks from your profile’s Import &amp; export tab to compare years.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Left over each month</h2>
+            <p class="muted">Income minus spending, with the share of income you kept.</p>
+          </div>
+        </div>
+        <BaseChart :build="leftOverChart" height="220px" :label="`Money left over and savings rate by month for ${ui.year}`" />
+        <div class="legend">
+          <span><i class="swatch" style="background: var(--good)"></i>Left over</span>
+          <span><i class="swatch" style="background: var(--bad)"></i>Overspent</span>
+          <span><i class="swatch line" style="background: var(--ink-2)"></i>Savings rate (right axis)</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Spending, smoothed</h2>
+            <p class="muted">
+              <template v-if="spendTrend !== null">
+                Trending <span :class="tone(spendTrend, false)">{{ spendTrend >= 0 ? 'up' : 'down' }} {{ money(Math.abs(spendTrend)) }} a month</span> this year.
+              </template>
+              <template v-else>The trend line shows once there are three months.</template>
+            </p>
+          </div>
+        </div>
+        <BaseChart :build="spendingChart" height="220px" :label="`Monthly spending with a 3-month average for ${ui.year}`" />
+        <div class="legend">
+          <span><i class="swatch" style="background: var(--series-expense)"></i>Spending</span>
+          <span><i class="swatch line" style="background: var(--ink)"></i>3-month average</span>
+          <span v-if="spendTrend !== null"><i class="swatch line dashed"></i>Trend</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Running total, {{ ui.year }}</h2>
+            <p class="muted">Income and spending added up month by month. The gap between them is what you’ve kept.</p>
+          </div>
+        </div>
+        <BaseChart :build="runningChart" height="300px" :label="`Income and spending so far in ${ui.year}`" />
+        <div class="legend">
+          <span><i class="swatch line" style="background: var(--series-income)"></i>Income so far</span>
+          <span><i class="swatch line" style="background: var(--series-expense)"></i>Spending so far</span>
+          <span v-if="lastYear"><i class="swatch line dashed"></i>{{ ui.year - 1 }} spending</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>{{ categoryView === 'change' && lastYear ? `Biggest changes vs ${ui.year - 1}` : `Where the money went, ${ui.year}` }}</h2>
+            <p class="muted">
+              <template v-if="categoryView === 'change' && lastYear">Spending by category, {{ lastYear.range === 'Full year' ? 'the full year' : lastYear.range }}, against the same months last year.</template>
+              <template v-else>Each category’s share of this year’s spending<template v-if="share.more > 0">; the {{ share.more }} smallest are left off</template>.</template>
+            </p>
+          </div>
+          <SelectButton v-if="lastYear" v-model="categoryView" :options="categoryViews" option-label="label" option-value="value" :allow-empty="false" size="small" aria-label="Category view" />
+        </div>
+        <template v-if="categoryView === 'change' && lastYear">
+          <BaseChart v-if="changes.list.length" :build="changes.build" :height="changes.height" :label="`Change in spending by category against ${ui.year - 1}`" />
+          <div class="legend">
+            <span><i class="swatch" style="background: var(--good)"></i>Spent less</span>
+            <span><i class="swatch" style="background: var(--bad)"></i>Spent more</span>
+          </div>
+        </template>
+        <BaseChart v-else-if="share.list.length" :build="share.build" :height="share.height" :label="`Share of spending by category for ${ui.year}`" />
+        <p v-if="!lastYear" class="hint muted">Import {{ ui.year - 1 }} from your profile’s Import &amp; export tab to see which categories moved since last year.</p>
       </section>
 
       <section class="panel span-2">
@@ -448,6 +847,65 @@ const yoy = computed(() => {
   font-size: 0.75rem;
   font-weight: 400;
   letter-spacing: 0;
+}
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.stats-table th,
+.stats-table td {
+  padding: 8px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+/* the row name stays put while the numbers scroll sideways on a phone */
+.stats-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-left: 0;
+  text-align: left;
+  background: var(--panel);
+}
+.stats-table thead th {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.stats-table tbody th {
+  font-weight: 600;
+}
+.stats-table tbody tr:last-child th,
+.stats-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.stats-table .muted {
+  font-size: 0.75rem;
+}
+.compare-title {
+  margin: 18px 0 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+@media (min-width: 1100px) {
+  .tiles.compare {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.swatch.dashed {
+  background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 9px);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 .legend-top {
   margin-bottom: 10px;

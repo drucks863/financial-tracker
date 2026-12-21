@@ -1,5 +1,5 @@
-// The Plan pages: what-if simulators that start from your real numbers and never change them.
-// App.vue maps each id to its view and lists them in the nav's Plan section; each simulator page
+// The simulator pages: what-if pages that start from your real numbers and never change them.
+// App.vue maps each id to its view and lists them in their own nav section; each simulator page
 // wraps itself in components/SimulatorShell.vue. To add one (home buying is next on the todo list),
 // add it here, map its view in App.vue, and build its inputs with useScenario (lib/scenario.ts).
 

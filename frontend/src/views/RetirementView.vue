@@ -370,7 +370,7 @@ const taxHint = () => {
 
 const INCLUDE = [
   { label: 'Left out', value: 0 },
-  { label: 'In the plan', value: 1 }
+  { label: 'Included', value: 1 }
 ]
 type ToggleKey = 'includeFamily' | 'includeHome'
 const toggleModels = Object.fromEntries(
@@ -380,7 +380,7 @@ const toggleModels = Object.fromEntries(
   })
 ) as Record<ToggleKey, WritableComputedRef<number>>
 const included = (key: ToggleKey) => values.value[key] >= 0.5
-const includeName = (value: number) => (value >= 0.5 ? 'In the plan' : 'Left out')
+const includeName = (value: number) => (value >= 0.5 ? 'Included' : 'Left out')
 
 const kidsAges = computed(() => engine.value.family?.kidsAtAge ?? [])
 /** The most the kids cost in a year, and from what age of yours. */
@@ -429,7 +429,7 @@ const GROUPS: { title: string; toggle?: ToggleKey; summary?: () => string; field
       { key: 'targetAge', label: 'Retire at', kind: 'age', min: 30, max: 90 },
       {
         key: 'planToAge',
-        label: 'Plan until',
+        label: 'Money lasts until',
         kind: 'age',
         min: 60,
         max: 110,
@@ -437,7 +437,8 @@ const GROUPS: { title: string; toggle?: ToggleKey; summary?: () => string; field
           keep.value
             ? `Your nest egg is checked over the last 5 years, ${values.value.planToAge - 4} to ${values.value.planToAge}. Later means more years to keep it.`
             : 'The money shouldn’t run out before this age.'
-      }
+      },
+      { key: 'spendingMonthly', label: 'Spending target a month, today’s dollars', kind: 'money', source: recentSource, hint: () => futureMonthly('spendingMonthly') }
     ]
   },
   {
@@ -492,8 +493,8 @@ const GROUPS: { title: string; toggle?: ToggleKey; summary?: () => string; field
         max: 90,
         hint: () =>
           spouseRetireTyped.value
-            ? 'Until then they keep saving, pay their share and their job’s health plan covers you both.'
-            : 'Same year as you. Until then they keep saving, pay their share and their job’s health plan covers you both.'
+            ? 'Until then they keep saving, pay their share and their job’s health insurance covers you both.'
+            : 'Same year as you. Until then they keep saving, pay their share and their job’s health insurance covers you both.'
       },
       { key: 'coupleSpendingMonthly', label: 'Extra spending for two in retirement, a month', kind: 'money', hint: () => 'Added to your spending target once you’re both retired. Starts at half of what you spend on everything but rent, since a couple spends about 1.5 times one person but shares the home.' },
       { key: 'kids', label: 'Kids', kind: 'age', min: 0, max: 8 },
@@ -549,13 +550,12 @@ const GROUPS: { title: string; toggle?: ToggleKey; summary?: () => string; field
       { key: 'returnRate', label: 'Investment return, average year', kind: 'percent', min: -10, max: 20, hint: () => 'Before inflation. 7% is a common long-run guess for a stock-heavy mix.' },
       { key: 'inflation', label: 'Inflation, yearly', kind: 'percent', min: 0, max: 15 },
       { key: 'volatility', label: 'Ups and downs (volatility)', kind: 'percent', min: 0, max: 40, hint: () => 'How much a year swings. ~15% for mostly stocks, ~10% for a 60/40 mix. 0 turns it off.' },
-      { key: 'confidence', label: 'Chance the plan should work', kind: 'percent', min: 50, max: 99, hint: () => `Chance ${goalPhrase.value}. The earliest age is the first one that clears this.` }
+      { key: 'confidence', label: 'Chance it works', kind: 'percent', min: 50, max: 99, hint: () => `Chance ${goalPhrase.value}. The earliest age is the first one that clears this.` }
     ]
   },
   {
     title: 'In retirement',
     fields: [
-      { key: 'spendingMonthly', label: 'Spending target a month, today’s dollars', kind: 'money', source: recentSource, hint: () => futureMonthly('spendingMonthly') },
       {
         key: 'spendingAfter75',
         label: 'Spending from 75 on',
@@ -590,7 +590,7 @@ const GROUPS: { title: string; toggle?: ToggleKey; summary?: () => string; field
         key: 'healthcareMonthly',
         label: 'Health insurance before 65, a month each',
         kind: 'money',
-        hint: () => `Only if you retire before Medicare; a marketplace plan in your late 50s is about $850 each. ${futureMonthly('healthcareMonthly')}`
+        hint: () => `Only if you retire before Medicare; marketplace insurance in your late 50s is about $850 each. ${futureMonthly('healthcareMonthly')}`
       },
       { key: 'medicareMonthly', label: 'Medicare and medical bills from 65, a month each', kind: 'money', hint: () => 'Premiums plus out-of-pocket costs; Fidelity puts it at about $700 a month each.' },
       { key: 'withdrawalTax', label: 'Tax on withdrawals', kind: 'percent', max: 50, source: taxSource, hint: taxHint },
@@ -614,6 +614,19 @@ const GROUPS: { title: string; toggle?: ToggleKey; summary?: () => string; field
     ]
   }
 ]
+
+// Only the main levers start open; the rest fold away with a one-line status, so the page stays short.
+type Group = (typeof GROUPS)[number]
+const openGroups = ref<Record<string, boolean>>({ You: true, Saving: true })
+const groupChanged = (group: Group) =>
+  group.fields.filter((spec) => scenario.changed(spec.key)).length +
+  (group.toggle && scenario.changed(group.toggle) ? 1 : 0) +
+  (group.title === 'You' && scenario.changed('keepNestEgg') ? 1 : 0)
+const groupStatus = (group: Group) => {
+  const count = groupChanged(group)
+  const parts = [group.toggle ? includeName(values.value[group.toggle]) : '', count ? `${count} changed` : '']
+  return parts.filter(Boolean).join(' · ')
+}
 
 // Fields that follow something else until you type your own value: what they show meanwhile, and how
 // "yours" reads next to them.
@@ -873,13 +886,13 @@ const chart = computed<ChartBuilder>(() => {
           <ul>
             <li>Everything runs in today’s dollars: growth is the return minus inflation, and saving grows with raises above inflation. “Future $” just adds inflation back for display.</li>
             <li>Until you retire, each year’s saving is added and the balance earns the return. After, saving stops and the budget above comes out each year.</li>
-            <li>Loan payments are fixed, so inflation shrinks them each year, and they stop at payoff. Health insurance is added until Medicare at 65 (for two once married, none while a working spouse’s plan covers you).</li>
+            <li>Loan payments are fixed, so inflation shrinks them each year, and they stop at payoff. Health insurance is added until Medicare at 65 (for two once married, none while a working spouse’s insurance covers you).</li>
             <li>Social Security, unless you type yours: today’s salary for each year from 22 until you retire (the best 35 count), through the 2026 benefit formula, adjusted for the age you claim. It assumes today’s rules; a shortfall in the trust fund could cut it about 20% from the 2030s.</li>
             <li>Tax on withdrawals is one flat rate on everything taken out. Roth and HSA money is tax-free; pre-tax 401k and IRA money is taxed like income.</li>
-            <li>Ups and downs: the plan runs against {{ 500 }} sequences of yearly returns that average out to your return, with the volatility you set. Bad years early in retirement hurt most; that’s why the chance can be below 100% even when average years look fine.</li>
-            <li>The goal. Money lasts: the balance never hits zero before the plan-to age. Keep the nest egg: in at least 3 of the last 5 years of the plan, you still have what you retired with, in today’s dollars (so it keeps up with inflation). Looking at 5 years means one crash in the final year doesn’t decide it. It can dip along the way; you live off the growth, not the savings. That takes a bigger balance, so the earliest age is later.</li>
-            <li>Family (when in the plan): from the age you marry, your spouse’s saving is added while you work, health insurance before 65 is for two, retirement spending rises by the extra for two, and their Social Security (their own estimate, or half of yours if more) is added. Each child costs the monthly amount until 18, plus child care until 5. While you both work, your spouse’s paycheck pays their share of the kids and the home and the rest comes out of what you save; once retired it all comes from the investments. You both retire at the same age.</li>
-            <li>Home (when in the plan): the down payment and closing costs come out of your investments the year you buy. From then on the mortgage (fixed, so it shrinks with inflation and stops at payoff) plus tax, insurance and upkeep replace your rent. The home itself isn’t counted as money to retire on.</li>
+            <li>Ups and downs: the math runs against {{ 500 }} sequences of yearly returns that average out to your return, with the volatility you set. Bad years early in retirement hurt most; that’s why the chance can be below 100% even when average years look fine.</li>
+            <li>The goal. Money lasts: the balance never hits zero before the last age. Keep the nest egg: in at least 3 of the last 5 years, you still have what you retired with, in today’s dollars (so it keeps up with inflation). Looking at 5 years means one crash in the final year doesn’t decide it. It can dip along the way; you live off the growth, not the savings. That takes a bigger balance, so the earliest age is later.</li>
+            <li>Family (when included): from the age you marry, your spouse’s saving is added while you work, health insurance before 65 is for two, retirement spending rises by the extra for two, and their Social Security (their own estimate, or half of yours if more) is added. Each child costs the monthly amount until 18, plus child care until 5. While you both work, your spouse’s paycheck pays their share of the kids and the home and the rest comes out of what you save; once retired it all comes from the investments. You both retire at the same age.</li>
+            <li>Home (when included): the down payment and closing costs come out of your investments the year you buy. From then on the mortgage (fixed, so it shrinks with inflation and stops at payoff) plus tax, insurance and upkeep replace your rent. The home itself isn’t counted as money to retire on.</li>
             <li>Getting at the money: until 60, spending comes from your brokerage account first. 401k, IRA and HSA money taken earlier pays a 10% penalty, unless you retire at 55 or later (the rule of 55). Your own 401k saving above the yearly limit ($24,500 in 2026) counts as brokerage saving.</li>
             <li>Part-time work, if you add it, is after-tax pay that covers spending from the day you retire until the age you set.</li>
             <li>Spending: the target drops to the share you set from 75 on, and in years your investments are 20% or more below what you retired with, it’s cut by the share you set. Medicare and medical bills are added from 65.</li>
@@ -889,8 +902,18 @@ const chart = computed<ChartBuilder>(() => {
       </div>
 
       <div class="inputs">
-        <section v-for="group in GROUPS" :key="group.title" class="panel sim-panel">
-          <h2>{{ group.title }}</h2>
+        <details
+          v-for="group in GROUPS"
+          :key="group.title"
+          class="panel sim-panel"
+          :open="openGroups[group.title]"
+          @toggle="(event: Event) => (openGroups[group.title] = (event.target as HTMLDetailsElement).open)"
+        >
+          <summary>
+            <h2>{{ group.title }}</h2>
+            <span v-if="groupStatus(group)" class="group-status" :class="{ changed: groupChanged(group) > 0 }">{{ groupStatus(group) }}</span>
+            <i class="pi pi-chevron-down" aria-hidden="true"></i>
+          </summary>
           <div v-if="group.toggle" class="grid toggle-row">
             <SimField
               :label="group.title === 'Family' ? 'A spouse and kids' : 'Buy a home'"
@@ -932,7 +955,7 @@ const chart = computed<ChartBuilder>(() => {
               </SimField>
             </template>
           </div>
-        </section>
+        </details>
       </div>
     </div>
   </SimulatorShell>
@@ -1090,12 +1113,47 @@ const chart = computed<ChartBuilder>(() => {
   }
 }
 
-/* Inputs on Plan pages get a dashed edge: scratch numbers, not your saved ones. */
+/* Inputs on simulator pages get a dashed edge: scratch numbers, not your saved ones. */
 .sim-panel {
   border-style: dashed;
 }
-.sim-panel h2 {
+.sim-panel > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  cursor: pointer;
+  list-style: none;
+}
+.sim-panel > summary::-webkit-details-marker {
+  display: none;
+}
+.sim-panel > summary h2 {
+  flex: 1;
+  margin: 0;
+}
+.sim-panel[open] > summary {
   margin-bottom: 12px;
+}
+.group-status {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.group-status.changed {
+  color: var(--ink);
+}
+.sim-panel > summary .pi {
+  font-size: 0.75rem;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.sim-panel[open] > summary .pi {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sim-panel > summary .pi {
+    transition: none;
+  }
 }
 .grid {
   display: grid;

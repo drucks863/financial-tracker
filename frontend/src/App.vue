@@ -14,7 +14,7 @@ import { sync } from './lib/api'
 import { ui, isProfileTab } from './store/ui'
 import { SIMULATORS, isSimulator } from './lib/simulators'
 
-// Pages showing your real data come first in the nav; the Plan pages (what-if simulators, listed
+// Pages showing your real data come first in the nav; the simulator pages (what-if pages, listed
 // in lib/simulators.ts) sit in their own section below, so it's clear which numbers are real.
 type Section = 'real' | 'plan' | 'hidden'
 const SIMULATOR_VIEWS: Record<string, Component> = { retirement: RetirementView }
@@ -33,7 +33,7 @@ const reload = () => location.reload()
 
 const NAV = VIEWS.filter((v) => v.section === 'real')
 const PLAN_NAV = VIEWS.filter((v) => v.section === 'plan')
-// Phones have room for one Plan tab: it opens the first simulator (each simulator links to the others).
+// Phones have room for one simulator tab: it opens the first simulator (each simulator links to the others).
 const onPlanPage = computed(() => isSimulator(current.value))
 const me = computed(() => {
   // with Google sign-in, the Google name and photo; otherwise the name typed on the profile
@@ -105,16 +105,13 @@ onMounted(() => {
         <i :class="v.icon" aria-hidden="true"></i>
         <span class="full">{{ v.label }}</span>
       </button>
-      <div class="nav-section" aria-hidden="true">
-        <span class="nav-section-label">Plan</span>
-        <span class="nav-section-sub">what-if</span>
-      </div>
+      <div class="nav-section" aria-hidden="true"></div>
       <button
         v-for="v in PLAN_NAV"
         :key="v.id"
         type="button"
         class="nav-item sim-item"
-        :aria-label="`${v.label} (what-if)`"
+        :aria-label="v.label"
         :aria-current="current === v.id ? 'page' : undefined"
         @click="go(v.id)"
       >
@@ -124,12 +121,12 @@ onMounted(() => {
       <button
         type="button"
         class="nav-item plan-tab"
-        aria-label="Plan: what-if simulators"
+        :aria-label="PLAN_NAV[0].label"
         :aria-current="onPlanPage ? 'page' : undefined"
         @click="go(PLAN_NAV[0].id)"
       >
-        <i class="pi pi-sliders-h" aria-hidden="true"></i>
-        <span class="full">Plan</span>
+        <i :class="PLAN_NAV[0].icon" aria-hidden="true"></i>
+        <span class="full">Retire</span>
       </button>
       <button type="button" class="me" :aria-current="current === 'plan' ? 'page' : undefined" :aria-label="`${me.name || 'You'}: financial profile`" @click="go('plan')">
         <span class="avatar" aria-hidden="true">
@@ -245,17 +242,13 @@ onMounted(() => {
 .nav-item[aria-current='page'] .pi {
   color: var(--brand);
 }
-/* Plan section: on phones a thin divider and one Plan tab; the simulators are listed on desktop. */
+/* Simulators: on phones a thin divider and one Retire tab; the simulators are listed on desktop. */
 .nav-section {
   flex: none;
   align-self: center;
   width: 1px;
   height: 28px;
   border-left: 1px dashed var(--line);
-}
-.nav-section-label,
-.nav-section-sub {
-  display: none;
 }
 .sim-item {
   display: none;
@@ -389,21 +382,7 @@ onMounted(() => {
     border-left: 0;
     border-top: 1px dashed var(--line);
     margin: 12px 0 4px;
-    padding: 12px 12px 2px;
-  }
-  .nav-section-label {
-    display: inline;
-    font-size: 0.6875rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-  .nav-section-sub {
-    display: inline;
-    font-size: 0.6875rem;
-    color: var(--muted);
-    font-style: italic;
+    padding: 0;
   }
   .sim-item {
     display: flex;

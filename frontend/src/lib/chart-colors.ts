@@ -12,6 +12,10 @@ export const BRAND_LIGHT = '#1d8f5e'
 export const BRAND_DARK = '#5fbf8f'
 export const brand = (dark: boolean): string => (dark ? BRAND_DARK : BRAND_LIGHT)
 
+// Up/down colors for charts: the same --good and --bad as the .pos/.neg text in style.css (keep in step).
+export const good = (dark: boolean): string => (dark ? '#5fbf8f' : '#1d7a4a')
+export const bad = (dark: boolean): string => (dark ? '#ec8a76' : '#b8432c')
+
 export const series = (i: number, dark: boolean): string => (dark ? DARK : LIGHT)[i % 8]
 export const otherColor = (dark: boolean): string => (dark ? OTHER_DARK : OTHER_LIGHT)
 
